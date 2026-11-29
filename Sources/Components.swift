@@ -105,9 +105,9 @@ struct StatusStamp: View {
         let p = Palette(scheme: scheme)
         let color: Color = {
             switch status {
-            case .done: return p.verified
+            case .signed, .installed, .done: return p.verified
+            case .installing, .running: return p.signal
             case .failed: return p.danger
-            case .running: return p.signal
             case .reading, .queued: return p.inkFaint
             }
         }()
@@ -235,8 +235,22 @@ struct ManifestRow: View {
 
     var body: some View {
         let p = Palette(scheme: scheme)
+        let selected = model.selectedItemIDs.contains(item.id)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 13) {
+                Button {
+                    model.toggleSelection(item.id)
+                } label: {
+                    Image(systemName: selected ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(selected ? p.signal : p.inkFaint)
+                        .frame(width: 18, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isInstalling)
+                .help(model.t("select"))
+
                 Text(String(format: "%02d", index + 1))
                     .font(.data(9))
                     .foregroundStyle(p.inkFaint)
@@ -267,12 +281,40 @@ struct ManifestRow: View {
 
                 Spacer(minLength: 12)
 
-                if item.status == .reading {
+                if item.status == .reading || item.status == .running || item.status == .installing {
                     ProgressView()
                         .controlSize(.small)
                         .scaleEffect(0.72)
                 }
                 StatusStamp(status: item.status)
+
+                if item.signedURL != nil {
+                    Button {
+                        model.installSigned(item)
+                    } label: {
+                        Image(systemName: "arrow.down.to.line")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(model.selectedDevice?.connected == true ? p.inkSoft : p.inkFaint)
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isInstalling || !(model.selectedDevice?.connected ?? false))
+                    .help(model.t("install"))
+                }
+
+                if item.signedURL != nil {
+                    Button {
+                        model.beginRename(item)
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(p.inkFaint)
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isInstalling)
+                    .help(model.t("edit.name"))
+                }
 
                 if !itemLogs.isEmpty {
                     Button {
@@ -341,11 +383,67 @@ struct ManifestRow: View {
         }
         .padding(.horizontal, 2)
         .background(
-            item.status == .running ? p.signalSoft : (item.status == .failed ? p.danger.opacity(0.04) : Color.clear)
+            (item.status == .running || item.status == .installing) ? p.signalSoft : (item.status == .failed ? p.danger.opacity(0.04) : Color.clear)
         )
         .overlay(alignment: .bottom) {
             Rectangle().fill(p.line.opacity(0.65)).frame(height: 1)
         }
+    }
+}
+
+struct RenameItemSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    let item: IPAItem
+    @State private var name: String
+
+    init(item: IPAItem) {
+        self.item = item
+        _name = State(initialValue: item.name)
+    }
+
+    var body: some View {
+        let p = Palette(scheme: scheme)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(model.t("edit.name"))
+                    .font(.display(26))
+                    .foregroundStyle(p.ink)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(p.inkSoft)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.bottom, 20)
+            Text(model.t("name"))
+                .font(.body(10.5, weight: .medium))
+                .foregroundStyle(p.inkSoft)
+                .padding(.bottom, 6)
+            TextField("", text: $name)
+                .textFieldStyle(.plain)
+                .font(.body(13))
+                .padding(11)
+                .background(RoundedRectangle(cornerRadius: 7).fill(p.paperRaised).overlay(RoundedRectangle(cornerRadius: 7).stroke(p.line)))
+            HStack {
+                Spacer()
+                Button(model.t("cancel")) { dismiss() }
+                    .buttonStyle(SecondaryButtonStyle())
+                Button(model.t("save")) {
+                    model.renameItem(id: item.id, name: name)
+                    dismiss()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.top, 22)
+        }
+        .padding(26)
+        .frame(width: 420)
+        .background(p.paper)
     }
 }
 
@@ -707,13 +805,15 @@ struct URLImportSheet: View {
             HStack {
                 BrandMark()
                 Spacer()
-                Button { dismiss() } label: {
+                Button {
+                    if model.isDownloadingURL { model.cancelURLDownload() }
+                    dismiss()
+                } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(p.inkSoft)
                 }
                 .buttonStyle(.plain)
-                .disabled(model.isDownloadingURL)
             }
             .padding(.bottom, 22)
 
@@ -750,30 +850,79 @@ struct URLImportSheet: View {
             }
 
             if model.isDownloadingURL {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(model.t("url.downloading"))
-                        .font(.body(11))
-                        .foregroundStyle(p.inkSoft)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(model.urlDownloadFileName.isEmpty ? model.t("url.downloading") : model.urlDownloadFileName)
+                            .font(.body(10.5, weight: .medium))
+                            .foregroundStyle(p.ink)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(model.urlDownloadTotal > 0 ? "\(Int(model.urlDownloadProgress * 100))%" : "…")
+                            .font(.data(10, weight: .semibold))
+                            .foregroundStyle(p.signal)
+                            .monospacedDigit()
+                    }
+                    if model.urlDownloadTotal > 0 {
+                        ProgressView(value: model.urlDownloadProgress)
+                            .progressViewStyle(.linear)
+                            .tint(p.signal)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                    HStack(spacing: 8) {
+                        Text(bytes(model.urlDownloadReceived)
+                             + (model.urlDownloadTotal > 0 ? " / " + bytes(model.urlDownloadTotal) : ""))
+                            .font(.data(9.5))
+                            .foregroundStyle(p.inkSoft)
+                        if model.urlDownloadSpeed > 0 {
+                            Text("· " + bytes(Int64(model.urlDownloadSpeed)) + "/s")
+                                .font(.data(9.5))
+                                .foregroundStyle(p.inkFaint)
+                        }
+                        Spacer()
+                        Button(model.t("url.cancelDownload")) {
+                            model.cancelURLDownload()
+                            dismiss()
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
                 }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(p.paperRaised)
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.line, lineWidth: 1))
+                )
                 .padding(.top, 12)
             }
 
-            HStack {
-                Spacer()
-                Button(model.t("cancel")) { dismiss() }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .disabled(model.isDownloadingURL)
-                Button(model.t("url.download")) { model.startURLDownload(url) }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isDownloadingURL)
+            if !model.isDownloadingURL {
+                HStack {
+                    Spacer()
+                    Button(model.t("cancel")) { dismiss() }
+                        .buttonStyle(SecondaryButtonStyle())
+                    Button(model.t("url.download")) { model.startURLDownload(url) }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.top, 22)
             }
-            .padding(.top, 22)
         }
         .padding(28)
         .frame(width: 520)
         .background(p.paper)
-        .interactiveDismissDisabled(model.isDownloadingURL)
+        .onDisappear {
+            if model.isDownloadingURL { model.cancelURLDownload() }
+        }
+        .onChange(of: model.isDownloadingURL) { _, downloading in
+            if !downloading && model.urlDownloadError == nil && !model.showURLDownload {
+                dismiss()
+            }
+        }
+    }
+
+    private func bytes(_ value: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(0, value), countStyle: .file)
     }
 }
 

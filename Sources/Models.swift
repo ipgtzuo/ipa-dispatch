@@ -5,6 +5,9 @@ enum InstallStatus: String, Equatable {
     case reading
     case queued
     case running
+    case signed
+    case installing
+    case installed
     case done
     case failed
 
@@ -13,6 +16,9 @@ enum InstallStatus: String, Equatable {
         case .reading: return "READING"
         case .queued: return "QUEUED"
         case .running: return "SIGNING"
+        case .signed: return "SIGNED"
+        case .installing: return "INSTALLING"
+        case .installed: return "INSTALLED"
         case .done: return "DONE"
         case .failed: return "FAILED"
         }
@@ -30,6 +36,7 @@ struct IPAItem: Identifiable, Equatable {
     var installedBundleID: String?
     var message: String?
     var copiedForConflict: Bool
+    var signedURL: URL?
 
     init(id: UUID = UUID(), url: URL) {
         self.id = id
@@ -43,6 +50,7 @@ struct IPAItem: Identifiable, Equatable {
         self.installedBundleID = nil
         self.message = nil
         self.copiedForConflict = false
+        self.signedURL = nil
     }
 
     var sizeLabel: String {

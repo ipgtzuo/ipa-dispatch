@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @StateObject private var updates = UpdateCenterModel()
+    @State private var showUpdates = false
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
 
@@ -10,7 +12,7 @@ struct ContentView: View {
         ZStack {
             p.paper.ignoresSafeArea()
             VStack(spacing: 0) {
-                TopBar()
+                TopBar(showUpdates: $showUpdates)
                 Hairline()
                 HStack(spacing: 0) {
                     TargetSidebar()
@@ -46,11 +48,38 @@ struct ContentView: View {
         .sheet(isPresented: $model.showURLDownload) {
             URLImportSheet().environmentObject(model)
         }
+        .sheet(item: $model.editingItem) { item in
+            RenameItemSheet(item: item).environmentObject(model)
+        }
+        .sheet(isPresented: $showUpdates) {
+            UpdateCenterView(updates: updates, appModel: model)
+        }
+        .onAppear {
+            updates.onDownloaded = { url, _, installAfter in
+                model.add([url])
+                showUpdates = false
+                if installAfter {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        model.requestInstall()
+                    }
+                }
+            }
+            updates.onBatchCompleted = { urls, installAfter in
+                model.add(urls)
+                showUpdates = false
+                if installAfter {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        model.requestInstall()
+                    }
+                }
+            }
+        }
     }
 }
 
 private struct TopBar: View {
     @EnvironmentObject private var model: AppModel
+    @Binding var showUpdates: Bool
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
 
@@ -74,6 +103,12 @@ private struct TopBar: View {
             // 语言切换与刷新组成一对完全一致的 28px 工具按钮，留在右上角。
             // 左侧品牌区只放图标与标题，不再塞工具控件。
             HStack(spacing: 8) {
+                TopToolButton(helpText: "应用更新") {
+                    showUpdates = true
+                } label: {
+                    Image(systemName: "arrow.down.app")
+                }
+
                 TopToolButton(helpText: model.t("language")) {
                     model.setLanguage(model.language == .zh ? .en : .zh)
                 } label: {
@@ -805,9 +840,16 @@ private struct BottomBar: View {
             .help(model.canSignOnly ? model.t("sign.only.help") : model.t("error.profile"))
 
             Button {
-                model.chooseSignedIPAFiles()
+                if model.selectedSignedCount > 0 {
+                    model.installSelectedSigned()
+                } else {
+                    model.chooseSignedIPAFiles()
+                }
             } label: {
-                Label(model.t("install.signed"), systemImage: "square.and.arrow.down")
+                Label(model.selectedSignedCount > 0
+                      ? model.t("install.selected", String(model.selectedSignedCount))
+                      : model.t("install.signed"),
+                      systemImage: "square.and.arrow.down")
                     .lineLimit(1)
                     .fixedSize()
             }

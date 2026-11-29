@@ -21,6 +21,8 @@ final class AppModel: ObservableObject {
     @Published var progress: Double = 0
     @Published var log: [LogEntry] = []
     @Published var itemLogs: [UUID: [LogEntry]] = [:]
+    @Published var selectedItemIDs: Set<UUID> = []
+    @Published var editingItem: IPAItem?
     @Published var error: LocalizedMessage?
     @Published var status: LocalizedMessage
     @Published var currentIndex: Int?
@@ -30,6 +32,13 @@ final class AppModel: ObservableObject {
     @Published var showURLDownload = false
     @Published var isDownloadingURL = false
     @Published var urlDownloadError: String?
+    @Published var urlDownloadProgress: Double = 0
+    @Published var urlDownloadReceived: Int64 = 0
+    @Published var urlDownloadTotal: Int64 = 0
+    @Published var urlDownloadSpeed: Double = 0
+    @Published var urlDownloadFileName = ""
+    private var urlDownloader: URLDownloader?
+    private var urlDownloadToken = UUID()
 
     enum PasswordPurpose { case install, signOnly }
 
@@ -64,6 +73,16 @@ final class AppModel: ObservableObject {
 
     var selectedCertificate: CertificateRecord? {
         certificates.first { $0.id == selectedCertificateID }
+    }
+
+    var selectedSignedItems: [IPAItem] {
+        items.filter { selectedItemIDs.contains($0.id) && $0.signedURL != nil }
+    }
+
+    var selectedSignedCount: Int { selectedSignedItems.count }
+
+    var canInstallSelected: Bool {
+        !isInstalling && selectedSignedCount > 0 && (selectedDevice?.connected ?? false)
     }
 
     var compatibleCertificates: [CertificateRecord] {
@@ -316,7 +335,8 @@ final class AppModel: ObservableObject {
             urlDownloadError = t("error.url")
             return
         }
-        let name = url.lastPathComponent.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let name = (url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard name.lowercased().hasSuffix(".ipa"), !name.isEmpty else {
             urlDownloadError = t("error.url")
             return
@@ -329,38 +349,61 @@ final class AppModel: ObservableObject {
             let base = dest.deletingPathExtension().lastPathComponent
             dest = downloads.appendingPathComponent("\(base)-\(Int(Date().timeIntervalSince1970)).ipa")
         }
+
+        let token = UUID()
+        urlDownloadToken = token
         urlDownloadError = nil
+        urlDownloadProgress = 0
+        urlDownloadReceived = 0
+        urlDownloadTotal = 0
+        urlDownloadSpeed = 0
+        urlDownloadFileName = dest.lastPathComponent
         isDownloadingURL = true
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let code = try await ProcessRunner.run(
-                    executable: "/usr/bin/curl",
-                    arguments: ["--fail", "--location", "--retry", "2", "--connect-timeout", "30", "--silent", "--show-error", "--output", dest.path, url.absoluteString],
-                    environment: ProcessInfo.processInfo.environment
-                ) { [weak self] line, isError in
-                    DispatchQueue.main.async {
-                        guard let self, !line.isEmpty else { return }
-                        self.append(.init(text: line, isError: isError), itemID: nil)
-                    }
-                }
-                await MainActor.run {
-                    self.isDownloadingURL = false
-                    guard code == 0, FileManager.default.fileExists(atPath: dest.path) else {
-                        self.urlDownloadError = self.t("error.download")
-                        return
-                    }
+
+        let downloader = URLDownloader(destination: dest)
+        downloader.onProgress = { [weak self] fraction, received, total, speed in
+            DispatchQueue.main.async {
+                guard let self, self.urlDownloadToken == token else { return }
+                self.urlDownloadProgress = fraction
+                self.urlDownloadReceived = received
+                self.urlDownloadTotal = total
+                self.urlDownloadSpeed = speed
+            }
+        }
+        downloader.onFinish = { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.urlDownloadToken == token else { return }
+                self.isDownloadingURL = false
+                self.urlDownloader = nil
+                switch result {
+                case .success(let file):
                     self.showURLDownload = false
-                    self.add([dest])
+                    self.add([file])
                     self.status = LocalizedMessage("status.reading")
-                }
-            } catch {
-                await MainActor.run {
-                    self.isDownloadingURL = false
-                    self.urlDownloadError = error.localizedDescription
+                case .failure(let error):
+                    if error is CancellationError {
+                        self.urlDownloadError = nil
+                    } else {
+                        self.urlDownloadError = error.localizedDescription
+                    }
                 }
             }
         }
+        urlDownloader = downloader
+        downloader.start(url)
+    }
+
+    func cancelURLDownload() {
+        urlDownloadToken = UUID()
+        urlDownloader?.cancel()
+        urlDownloader = nil
+        isDownloadingURL = false
+        urlDownloadProgress = 0
+        urlDownloadReceived = 0
+        urlDownloadTotal = 0
+        urlDownloadSpeed = 0
+        urlDownloadFileName = ""
+        urlDownloadError = nil
     }
 
     func chooseICloudFiles() {
@@ -412,6 +455,8 @@ final class AppModel: ObservableObject {
         guard !isInstalling else { return }
         items.removeAll { $0.id == item.id }
         itemLogs.removeValue(forKey: item.id)
+        selectedItemIDs.remove(item.id)
+        if editingItem?.id == item.id { editingItem = nil }
         updateReadyStatus()
     }
 
@@ -419,6 +464,8 @@ final class AppModel: ObservableObject {
         guard !isInstalling else { return }
         items.removeAll()
         itemLogs.removeAll()
+        selectedItemIDs.removeAll()
+        editingItem = nil
         progress = 0
         updateReadyStatus()
     }
@@ -612,7 +659,8 @@ final class AppModel: ObservableObject {
             }
 
             if exitCode == 0 {
-                items[index].status = .done
+                items[index].status = .signed
+                items[index].signedURL = out
                 items[index].message = out.path
                 status = LocalizedMessage("status.signed", out.lastPathComponent)
             } else {
@@ -632,6 +680,104 @@ final class AppModel: ObservableObject {
         } else {
             status = LocalizedMessage("status.finishedFailed", String(failed))
         }
+    }
+
+    func toggleSelection(_ id: UUID) {
+        guard !isInstalling else { return }
+        if selectedItemIDs.contains(id) { selectedItemIDs.remove(id) }
+        else { selectedItemIDs.insert(id) }
+    }
+
+    func beginRename(_ item: IPAItem) {
+        editingItem = item
+    }
+
+    func renameItem(id: UUID, name: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        items[index].name = trimmed
+        editingItem = nil
+    }
+
+    func installSelectedSigned() {
+        guard !isInstalling else { return }
+        guard let device = selectedDevice, device.connected else {
+            error = LocalizedMessage("error.device")
+            return
+        }
+        let ids = selectedItemIDs.filter { id in
+            items.first(where: { $0.id == id })?.signedURL != nil
+        }
+        guard !ids.isEmpty else {
+            error = LocalizedMessage("error.noSigned")
+            return
+        }
+        installTask = Task { [weak self] in
+            await self?.runInstallSignedItems(ids: Array(ids), device: device)
+        }
+    }
+
+    func installSigned(_ item: IPAItem) {
+        guard !isInstalling, item.signedURL != nil else { return }
+        guard let device = selectedDevice, device.connected else {
+            error = LocalizedMessage("error.device")
+            return
+        }
+        selectedItemIDs.insert(item.id)
+        installTask = Task { [weak self] in
+            await self?.runInstallSignedItems(ids: [item.id], device: device)
+        }
+    }
+
+    private func runInstallSignedItems(ids: [UUID], device: DeviceRecord) async {
+        let targets = items.filter { ids.contains($0.id) && $0.signedURL != nil }
+        guard !targets.isEmpty else { return }
+        isInstalling = true
+        progress = 0
+        status = LocalizedMessage("status.preparing")
+        var failed = 0
+        var env = ProcessInfo.processInfo.environment
+        let basePath = "/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = (env["PATH"].map { "\(basePath):\($0)" }) ?? basePath
+
+        for (i, target) in targets.enumerated() {
+            guard let index = items.firstIndex(where: { $0.id == target.id }),
+                  let signed = items[index].signedURL else { continue }
+            currentIndex = index
+            items[index].status = .installing
+            items[index].message = nil
+            itemLogs[target.id] = []
+            status = LocalizedMessage("status.installingPackage", items[index].name)
+            progress = Double(i) / Double(targets.count)
+            append(.init(text: "── install signed \(i+1)/\(targets.count)  \(signed.lastPathComponent)", isError: false), itemID: target.id)
+            var code: Int32 = 1
+            do {
+                code = try await ProcessRunner.run(
+                    executable: "/usr/bin/xcrun",
+                    arguments: ["devicectl", "device", "install", "app", "--device", device.udid, signed.path],
+                    environment: env
+                ) { [weak self] line, isError in
+                    DispatchQueue.main.async { self?.append(.init(text: line, isError: isError), itemID: target.id) }
+                }
+            } catch {
+                append(.init(text: "Failed to launch devicectl: \(error.localizedDescription)", isError: true), itemID: target.id)
+            }
+            if code == 0 {
+                items[index].status = .installed
+                items[index].message = signed.path
+            } else {
+                failed += 1
+                items[index].status = .failed
+                items[index].message = t("status.failed", String(code))
+            }
+            progress = Double(i + 1) / Double(targets.count)
+        }
+        currentIndex = nil
+        isInstalling = false
+        status = failed == 0
+            ? LocalizedMessage("status.installed")
+            : LocalizedMessage("status.finishedFailed", String(failed))
     }
 
     private func runInstallSigned(urls: [URL], device: DeviceRecord) async {
