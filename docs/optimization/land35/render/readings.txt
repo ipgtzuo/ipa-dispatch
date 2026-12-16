@@ -1,0 +1,10 @@
+dark-primary-disabled.png          底 #151D2B 填充 #1A2333(6494px) 字形 #9BA9BF(419px) 对比度 6.62
+dark-primary-enabled.png           渐变上端 #4260FE 白字对比度 4.84 | 渐变下端 #2642D9 对比度 7.33 | 白字像素 432
+dark-primary-explicit-off.png      底 #151D2B 填充 #1A2333(6494px) 字形 #9BA9BF(419px) 对比度 6.62
+dark-secondary-disabled.png        底 #151D2B 填充 #1A2333(5324px) 字形 #9BA9BF(417px) 对比度 6.62
+dark-secondary-enabled.png         底 #151D2B 填充 #1A2333(5311px) 字形 #F0F4FB(421px) 对比度 14.29
+light-primary-disabled.png         底 #FFFFFF 填充 #F4F6FB(6532px) 字形 #56637A(373px) 对比度 5.61
+light-primary-enabled.png          渐变上端 #4260FE 白字对比度 4.84 | 渐变下端 #2642D9 对比度 7.33 | 白字像素 432
+light-primary-explicit-off.png     底 #FFFFFF 填充 #F4F6FB(6532px) 字形 #56637A(373px) 对比度 5.61
+light-secondary-disabled.png       底 #FFFFFF 填充 #F4F6FB(5415px) 字形 #56637A(346px) 对比度 5.61
+light-secondary-enabled.png        底 #FFFFFF 填充 #F4F6FB(5399px) 字形 #121A2A(346px) 对比度 16.09

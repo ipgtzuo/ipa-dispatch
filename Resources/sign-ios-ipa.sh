@@ -399,6 +399,8 @@ if (( DO_INSTALL )); then
 
   # Check the device's actual state, not just whether its UDID shows up in the
   # list: devicectl keeps paired-but-offline devices around as "unavailable".
+  # USB ("wired"/"usb") and Wi-Fi ("localNetwork") are both installable links:
+  # `devicectl device install app` works over the paired local-network tunnel.
   DEVICE_JSON="$(mktemp "${TMPDIR:-/tmp}/ipa-dispatch-devices.XXXXXX")"
   /usr/bin/xcrun devicectl list devices --json-output "$DEVICE_JSON" >/dev/null 2>&1 || true
   DEVICE_STATUS="$(/usr/bin/python3 - "$DEVICE_JSON" "$UDID" <<'PY'
@@ -436,7 +438,7 @@ PY
       /bin/sleep 1
       DEVICE_DETAILS=$(/usr/bin/xcrun devicectl device info details --device "$UDID" 2>&1 || true)
       if print -r -- "$DEVICE_DETAILS" | /usr/bin/grep -q "Device State: connected" &&
-         print -r -- "$DEVICE_DETAILS" | /usr/bin/grep -q "Transport Type: wired"; then
+         print -r -- "$DEVICE_DETAILS" | /usr/bin/grep -Eq "Transport Type: (wired|localNetwork)"; then
         DEVICE_STATUS="connected"
         break
       fi
@@ -453,12 +455,9 @@ PY
   fi
 
   case "$DEVICE_STATUS" in
-    connected) ;;
+    connected|network) ;;
     available*)
       die "device $UDID is only paired; connect a USB data cable, unlock it, and trust this Mac."
-      ;;
-    network)
-      die "device $UDID is connected over Wi-Fi/local network. This app uses USB only; connect a USB data cable and disable network pairing for installation."
       ;;
     missing)
       print -u2 -- "$DEVICES"

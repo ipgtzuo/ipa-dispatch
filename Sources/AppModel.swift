@@ -242,7 +242,10 @@ final class AppModel: ObservableObject {
            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let result = root["result"] as? [String: Any],
            let devices = result["devices"] as? [[String: Any]],
-           let dev = devices.first(where: { ($0["identifier"] as? String) == device.udid }),
+           let dev = devices.first(where: {
+               (($0["hardwareProperties"] as? [String: Any])?["udid"] as? String) == device.udid
+                   || ($0["identifier"] as? String) == device.udid
+           }),
            let conn = dev["connectionProperties"] as? [String: Any] {
             for key in ["transportType", "pairingState", "tunnelState", "tunnelTransportProtocol", "tunnelIPAddress"] {
                 if let value = conn[key] as? String {
@@ -1020,12 +1023,22 @@ final class AppModel: ObservableObject {
             progress = Double(index) / Double(targets.count)
             append(.init(text: "── \(index + 1)/\(targets.count)  \(item.url.lastPathComponent)", isError: false), itemID: item.id)
 
+            // 签名与安装拆开：签名脚本自带的安装段只允许 USB，纯 Wi-Fi（localNetwork）
+            // 会被它直接拒绝；devicectl install 本身在 Wi-Fi 下可用。这里用 --no-install
+            // 只签名，再走按链路分档超时/重试/诊断的 devicectlInstall。
+            let base = item.url.deletingPathExtension().lastPathComponent
+            let signedDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ipadispatch-signed-\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: signedDir, withIntermediateDirectories: true)
+            let signedOut = signedDir.appendingPathComponent("\(base)-signed.ipa")
             let arguments = [
                 AppPaths.signer.path,
                 "-i", item.url.path,
                 "-c", cert.p12URL.path,
                 "-m", cert.profileURL.path,
                 "-u", device.udid,
+                "-o", signedOut.path,
+                "--no-install",
                 "--cleanup"
             ]
 
@@ -1045,14 +1058,43 @@ final class AppModel: ObservableObject {
             }
 
             if exitCode == 0 {
-                items[index].status = .done
-                status = LocalizedMessage("status.installed")
-            } else {
+                let timeout = installTimeout(for: device.transport)
+                let change = noteTransportChange(device)
+                if !change.isEmpty { append(.init(text: change, isError: false), itemID: item.id) }
+                append(.init(text: "link: \(linkLabel(device.transport)) · timeout \(timeout)s", isError: false), itemID: item.id)
+                var code: Int32 = 1
+                lastInstallOutput = ""
+                do {
+                    code = try await devicectlInstall(path: signedOut.path, device: device, timeout: timeout, env: env, itemID: item.id)
+                    if code != 0, let hint = installFailureHint(lastInstallOutput) {
+                        append(.init(text: t(hint.key), isError: true), itemID: item.id)
+                    }
+                    if code != 0 {
+                        append(.init(text: t("install.retry", linkLabel(device.transport), String(timeout)), isError: false), itemID: item.id)
+                        lastInstallOutput = ""
+                        code = try await devicectlInstall(path: signedOut.path, device: device, timeout: timeout, env: env, itemID: item.id)
+                    }
+                } catch {
+                    append(.init(text: "Failed to launch devicectl: \(error.localizedDescription)", isError: true), itemID: item.id)
+                }
+                if code != 0, let hint = installFailureHint(lastInstallOutput) {
+                    append(.init(text: t(hint.key), isError: true), itemID: item.id)
+                }
+                if code != 0 { await appendDiagnostics(device: device, env: env, itemID: item.id) }
+                if code == 0 {
+                    items[index].status = .done
+                    status = LocalizedMessage("status.installed")
+                } else {
+                    exitCode = code
+                }
+            }
+            if exitCode != 0 {
                 failedCount += 1
                 items[index].status = .failed
                 items[index].message = t("status.failed", String(exitCode))
                 status = LocalizedMessage("status.failed", String(exitCode))
             }
+            try? FileManager.default.removeItem(at: signedDir)
             progress = Double(index + 1) / Double(targets.count)
         }
 

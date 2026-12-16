@@ -1,0 +1,10 @@
+启用 Primary 文字 · 渐变上端（最差档）                    #FFFFFF on #4262FF = 4.75
+启用 Primary 文字 · 渐变下端                         #FFFFFF on #2541D8 = 7.43
+禁用 Primary / Secondary 文字 · 浅                #56637A on #F4F6FB = 5.61
+禁用 Primary / Secondary 文字 · 深                #9BA9BF on #1A2333 = 6.62
+启用 Secondary 文字 · 浅                          #121A2A on #F4F6FB = 16.09
+启用 Secondary 文字 · 深                          #F0F4FB on #1A2333 = 14.29
+禁用描边（非文字，不参与 4.5 判定）· 浅                      #C5CEDD on #F4F6FB = 1.47
+禁用描边（非文字，不参与 4.5 判定）· 深                      #34425A on #1A2333 = 1.56
+禁用填充 vs 面板底（非文字）· 浅                          #F4F6FB on #FFFFFF = 1.08
+禁用填充 vs 面板底（非文字）· 深                          #1A2333 on #1C2638 = 1.04
