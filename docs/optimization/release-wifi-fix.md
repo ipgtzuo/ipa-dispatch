@@ -5,7 +5,7 @@
 ## 结论
 - 内置签名脚本 `sign-ios-ipa.sh` 安装段不再对 `localNetwork/network` 报 "USB only"，无线设备放行；USB 路径不变。
 - 正式构建并打包 dist；`/Applications/IPA Dispatch.app` 从旧版 `0098f9a5…` 换为新版 `6acfc65d…`；旧版已 mv 备份；新 app 启动后进程存活、窗口在屏。
-- git 一个提交 `__H1__`：AppModel.swift（#52）、wifi-install-report.md、sign-ios-ipa.sh、本报告；并一并带上已验收的 #35 文档（disabled-state-report.md + land35/ 渲染复现文件）。
+- git 一个提交 `38e873874e66b529e5206e5558484e5ef5edfdaf`：AppModel.swift（#52）、wifi-install-report.md、sign-ios-ipa.sh、本报告；并一并带上已验收的 #35 文档（disabled-state-report.md + land35/ 渲染复现文件）。
 
 ## 一、脚本改动（Resources/sign-ios-ipa.sh）
 改前 `93ba1680b3925dc501eaa1c5f02c7bffbfde39f4e711804cb1ff533ba7e6a1f1`（20,953 B）→ 改后 `198e96afa22129e1af919bab3080814c3b05a26f47e7682cae3d5e2b4c629d9c`（20,954 B），`git diff --stat`：4 insertions(+), 5 deletions(-)。
@@ -61,8 +61,9 @@ dist（旧包被覆盖，无并存旧包）：
 4. `open -a "/Applications/IPA Dispatch.app"` → `pgrep -fl` 见 PID 47422；CGWindowList：win 3351 layer=0 onscreen=1 1180×760 @68,85「IPA Dispatch」。截图 `~/Downloads/ipa-release-20261217-evidence/new-app-window.png`（2360×1520，界面显示 iPhone 15 Pro Max「已连接 · Wi-Fi」）。
 
 ## 四、git 提交
-- commit `__H1__`：`Release Wi-Fi install fix: script gate, AppModel split, rebuild dist`，父提交 `bcf9a53`（未 git init、未改历史）。
-- `git show --stat` 统计见交付回执（本报告随该 commit 入库，不能自含自身 hash；之后仅有一次把该 hash 写回本行的文档微调提交）。
+- commit `38e873874e66b529e5206e5558484e5ef5edfdaf`：`Release Wi-Fi install fix: script gate, AppModel split, rebuild dist`，父提交 `bcf9a53`（未 git init、未改历史）。
+- `git show --stat 38e873874e66`：20 files changed, 569 insertions(+), 85 deletions(-)（Resources/sign-ios-ipa.sh 9 ±、Sources/AppModel.swift +50/−…、disabled-state-report.md 176 ±、land35/* 渲染复现文件、wifi-install-report.md、本报告）。
+- 本报告随该 commit 入库，不能自含自身 hash；之后仅有一次只改本行的文档微调提交把该 hash 写回。
 - `dist/` 在 .gitignore 第 15 行，二进制不入库。
 
 ## 五、未取证
