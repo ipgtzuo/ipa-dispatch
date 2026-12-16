@@ -54,6 +54,18 @@
 
 App 通过 `xcrun devicectl` 读取设备。安装和「安装已签名」只对已连接设备开放；「仅签名」不要求设备在线。
 
+**USB 与 Wi-Fi 都支持。** 设备行副标题会写清楚当前链路（`已连接 · USB` / `已连接 · Wi-Fi`），
+判定逻辑在 `DeviceState.parseJSON`：`transportType` 为 `localNetwork` / `network` / `wifi` 视为无线可安装，
+`wired` / `usb` 视为有线；两者之外（例如只在表格输出里看到 UDID）按未知处理，仍允许尝试安装。
+无线安装时 `devicectl` 自己建 CoreDevice 隧道，App 为此把安装超时放宽到 `--timeout 600`（Wi-Fi 首包更慢）。
+
+Wi-Fi 安装需要一次性准备：
+
+- iPhone 与 Mac 在同一网段，且已用数据线配对过一次
+- Finder 里勾选「通过网络连接这台 iPhone」（或 Xcode → Window → Devices and Simulators 里勾 Connect via network）
+- 设备已解锁、已开开发者模式；安装时保持屏幕点亮
+- `xcrun devicectl list devices` 里该设备 `transportType` 显示 `localNetwork`
+
 如果 Finder 能看到设备但 App 显示未连接，先确认：
 
 - 使用 USB 数据线，而不是只供电的线
@@ -61,7 +73,7 @@ App 通过 `xcrun devicectl` 读取设备。安装和「安装已签名」只对
 - 设备已开启开发者模式
 - `xcrun devicectl device info details --device <UDID>` 显示 `Device State: connected`
 
-Wi-Fi 连接可以用于识别设备，但大文件安装建议使用 USB。
+大文件（>500MB）走 Wi-Fi 会比 USB 慢不少，但不再要求插线。
 
 ## 构建
 

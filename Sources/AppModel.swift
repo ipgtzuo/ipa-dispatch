@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     @Published var selectedDeviceID: String?
     @Published var selectedCertificateID: UUID?
     @Published var language: AppLanguage
+    /// #34 B1：更新中心模型的唯一持有者在这里，语言在此同步（ContentView 侧只读引用）
+    let updates = UpdateCenterModel()
     @Published var isInstalling = false
     @Published var showPassword = false
     @Published var showLog = false
@@ -43,11 +45,16 @@ final class AppModel: ObservableObject {
     enum PasswordPurpose { case install, signOnly }
 
     private var installTask: Task<Void, Never>?
+    /// 上一次看到的链路，用来感知 USB ↔ Wi-Fi 切换。
+    private var lastTransport: [String: String] = [:]
+    /// 最近一次 devicectl install 的输出，失败时用来给出可执行的下一步。
+    private var lastInstallOutput = ""
 
     init() {
         let saved = UserDefaults.standard.string(forKey: "appLanguage")
         self.language = AppLanguage(rawValue: saved ?? "") ?? .systemDefault
         self.status = LocalizedMessage("status.ready")
+        self.updates.language = self.language
     }
 
     // MARK: Localization
@@ -62,6 +69,7 @@ final class AppModel: ObservableObject {
 
     func setLanguage(_ language: AppLanguage) {
         self.language = language
+        self.updates.language = language
         UserDefaults.standard.set(language.rawValue, forKey: "appLanguage")
     }
 
@@ -151,7 +159,122 @@ final class AppModel: ObservableObject {
         guard let device = selectedDevice else { return t("device.none") }
         if device.state.lowercased() == "network" { return t("device.network") }
         if !device.connected { return t("device.notConnected") }
-        return t("device.connected")
+        return deviceConnectionText(device)
+    }
+
+    /// 设备行副标题：连上没有 + 走的是哪条链路（Wi-Fi / USB）。
+    func deviceConnectionText(_ device: DeviceRecord) -> String {
+        switch device.transport {
+        case "wifi": return t("updateCenter.device.connectedWifi")
+        case "usb": return t("updateCenter.device.connectedUsb")
+        default: return t("updateCenter.device.connectedUnknown")
+        }
+    }
+
+
+    /// 链路显示名（界面可组合：设备行/就绪卡/按钮 help 共用同一份措辞）。
+    func transportLabel(_ device: DeviceRecord) -> String {
+        switch device.transport {
+        case "wifi": return "Wi-Fi"
+        case "usb": return "USB"
+        default: return t("updateCenter.device.connectedUnknown")
+        }
+    }
+
+    /// 链路显示名（写日志用）。
+    private func linkLabel(_ transport: String) -> String { transportLabel(transport) }
+
+    func transportLabel(_ transport: String) -> String {
+        switch transport {
+        case "wifi": return "Wi-Fi"
+        case "usb": return "USB"
+        default: return t("updateCenter.device.connectedUnknown")
+        }
+    }
+
+    /// devicectl 超时按链路分档：无线要先唤醒设备再建隧道，首包更慢。
+    private func installTimeout(for transport: String) -> Int {
+        switch transport {
+        case "usb": return 600
+        default: return 900
+        }
+    }
+
+    private func devicectlInstall(path: String, device: DeviceRecord, timeout: Int,
+                                  env: [String: String], itemID: UUID?) async throws -> Int32 {
+        try await ProcessRunner.run(
+            executable: "/usr/bin/xcrun",
+            arguments: ["devicectl", "--timeout", String(timeout), "device", "install", "app",
+                        "--device", device.udid, path],
+            environment: env
+        ) { [weak self] line, isError in
+            DispatchQueue.main.async {
+                self?.lastInstallOutput += line + "\n"
+                self?.append(.init(text: line, isError: isError), itemID: itemID)
+            }
+        }
+    }
+
+    /// 把 devicectl 的失败原文归到「用户能照做的一步」。
+    private func installFailureHint(_ output: String) -> LocalizedMessage? {
+        let o = output.lowercased()
+        if o.contains("still locked") || o.contains("error 10003") { return LocalizedMessage("install.hint.locked") }
+        if o.contains("1016") || o.contains("remotepairingerror") { return LocalizedMessage("install.hint.pairing") }
+        // 注意：「error 10003（锁屏）」的前缀就是 "error 1000"，必须带分隔符，否则会把锁屏误判成未找到。
+        if o.contains("error 1000 (") || o.contains("was not found") || o.contains("not found") {
+            return LocalizedMessage("install.hint.notFound")
+        }
+        if o.contains("timed out") || o.contains("timeout") { return LocalizedMessage("install.hint.timeout") }
+        return nil
+    }
+
+    /// 失败时自动收集链路/配对/隧道字段，用户不用自己敲命令。
+    private func appendDiagnostics(device: DeviceRecord, env: [String: String], itemID: UUID?) async {
+        append(.init(text: t("install.diagnosis.header"), isError: true), itemID: itemID)
+        let tmp = NSTemporaryDirectory() + "devicectl-\(UUID().uuidString).json"
+        _ = try? await ProcessRunner.run(
+            executable: "/usr/bin/xcrun",
+            arguments: ["devicectl", "list", "devices", "--json-output", tmp],
+            environment: env
+        ) { _, _ in }
+        var printed = false
+        if let data = FileManager.default.contents(atPath: tmp),
+           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let result = root["result"] as? [String: Any],
+           let devices = result["devices"] as? [[String: Any]],
+           let dev = devices.first(where: { ($0["identifier"] as? String) == device.udid }),
+           let conn = dev["connectionProperties"] as? [String: Any] {
+            for key in ["transportType", "pairingState", "tunnelState", "tunnelTransportProtocol", "tunnelIPAddress"] {
+                if let value = conn[key] as? String {
+                    append(.init(text: "  \(key): \(value)", isError: false), itemID: itemID)
+                }
+            }
+            printed = true
+        }
+        try? FileManager.default.removeItem(atPath: tmp)
+        if !printed {
+            append(.init(text: "  list devices 未返回该设备（可能已断开）", isError: true), itemID: itemID)
+        }
+        let keys = ["Transport Type", "Pairing State", "Device State", "Tunnel Transport Protocol", "Tunnel IP Address"]
+        _ = try? await ProcessRunner.run(
+            executable: "/usr/bin/xcrun",
+            arguments: ["devicectl", "device", "info", "details", "--device", device.udid],
+            environment: env
+        ) { [weak self] line, _ in
+            guard keys.contains(where: { line.contains($0) }) else { return }
+            DispatchQueue.main.async {
+                self?.append(.init(text: "  " + line.trimmingCharacters(in: .whitespaces), isError: false), itemID: itemID)
+            }
+        }
+    }
+
+    /// 链路变了要说出来，别让用户以为还走旧链路。
+    private func noteTransportChange(_ device: DeviceRecord) -> String {
+        let now = device.transport
+        let previous = lastTransport[device.udid]
+        lastTransport[device.udid] = now
+        guard let previous, previous != now else { return "" }
+        return "link changed: \(linkLabel(previous)) → \(linkLabel(now))"
     }
 
     // MARK: Bootstrap
@@ -494,6 +617,12 @@ final class AppModel: ObservableObject {
         guard !isInstalling else { return }
         guard let device = selectedDevice, device.connected else {
             error = LocalizedMessage("error.device")
+            showLog = true
+            append(.init(text: t("wifi.guide.title"), isError: true), itemID: nil)
+            append(.init(text: t("wifi.guide.step1"), isError: false), itemID: nil)
+            append(.init(text: t("wifi.guide.step2"), isError: false), itemID: nil)
+            append(.init(text: t("wifi.guide.step3"), isError: false), itemID: nil)
+            append(.init(text: t("wifi.guide.footer"), isError: false), itemID: nil)
             return
         }
         guard let cert = selectedCertificate, cert.valid, cert.supports(device.udid) else {
@@ -751,18 +880,21 @@ final class AppModel: ObservableObject {
             status = LocalizedMessage("status.installingPackage", items[index].name)
             progress = Double(i) / Double(targets.count)
             append(.init(text: "── install signed \(i+1)/\(targets.count)  \(signed.lastPathComponent)", isError: false), itemID: target.id)
+            let timeout = installTimeout(for: device.transport)
+            let change = noteTransportChange(device)
+            if !change.isEmpty { append(.init(text: change, isError: false), itemID: target.id) }
+            append(.init(text: "link: \(linkLabel(device.transport)) · timeout \(timeout)s", isError: false), itemID: target.id)
             var code: Int32 = 1
             do {
-                code = try await ProcessRunner.run(
-                    executable: "/usr/bin/xcrun",
-                    arguments: ["devicectl", "device", "install", "app", "--device", device.udid, signed.path],
-                    environment: env
-                ) { [weak self] line, isError in
-                    DispatchQueue.main.async { self?.append(.init(text: line, isError: isError), itemID: target.id) }
+                code = try await devicectlInstall(path: signed.path, device: device, timeout: timeout, env: env, itemID: target.id)
+                if code != 0 {
+                    append(.init(text: t("install.retry", linkLabel(device.transport), String(timeout)), isError: false), itemID: target.id)
+                    code = try await devicectlInstall(path: signed.path, device: device, timeout: timeout, env: env, itemID: target.id)
                 }
             } catch {
                 append(.init(text: "Failed to launch devicectl: \(error.localizedDescription)", isError: true), itemID: target.id)
             }
+            if code != 0 { await appendDiagnostics(device: device, env: env, itemID: target.id) }
             if code == 0 {
                 items[index].status = .installed
                 items[index].message = signed.path
@@ -798,18 +930,29 @@ final class AppModel: ObservableObject {
             status = LocalizedMessage("status.installingPackage", url.lastPathComponent)
             progress = Double(index) / Double(urls.count)
             append(.init(text: "── install signed \(index + 1)/\(urls.count)  \(url.lastPathComponent)", isError: false), itemID: nil)
+            let timeout = installTimeout(for: device.transport)
+            let change = noteTransportChange(device)
+            if !change.isEmpty { append(.init(text: change, isError: false), itemID: nil) }
+            append(.init(text: "link: \(linkLabel(device.transport)) · timeout \(timeout)s", isError: false), itemID: nil)
             var code: Int32 = 1
+            lastInstallOutput = ""
             do {
-                code = try await ProcessRunner.run(
-                    executable: "/usr/bin/xcrun",
-                    arguments: ["devicectl", "device", "install", "app", "--device", device.udid, url.path],
-                    environment: env
-                ) { [weak self] line, isError in
-                    DispatchQueue.main.async { self?.append(.init(text: line, isError: isError), itemID: nil) }
+                code = try await devicectlInstall(path: url.path, device: device, timeout: timeout, env: env, itemID: nil)
+                if code != 0, let hint = installFailureHint(lastInstallOutput) {
+                    append(.init(text: t(hint.key), isError: true), itemID: nil)
+                }
+                if code != 0 {
+                    append(.init(text: t("install.retry", linkLabel(device.transport), String(timeout)), isError: false), itemID: nil)
+                    lastInstallOutput = ""
+                    code = try await devicectlInstall(path: url.path, device: device, timeout: timeout, env: env, itemID: nil)
                 }
             } catch {
                 append(.init(text: "Failed to launch devicectl: \(error.localizedDescription)", isError: true), itemID: nil)
             }
+            if code != 0, let hint = installFailureHint(lastInstallOutput) {
+                append(.init(text: t(hint.key), isError: true), itemID: nil)
+            }
+            if code != 0 { await appendDiagnostics(device: device, env: env, itemID: nil) }
             if code != 0 { failed += 1 }
             progress = Double(index + 1) / Double(urls.count)
         }

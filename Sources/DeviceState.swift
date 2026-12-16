@@ -5,6 +5,16 @@ struct DeviceStateSnapshot {
     let name: String
     let state: String
     let connected: Bool
+    /// "wifi" | "usb" | ""（表格输出看不出传输方式时留空）。
+    var transport: String = ""
+
+    init(udid: String, name: String, state: String, connected: Bool, transport: String = "") {
+        self.udid = udid
+        self.name = name
+        self.state = state
+        self.connected = connected
+        self.transport = transport
+    }
 }
 
 /// 设备在线状态的纯逻辑层：不执行命令、不读写磁盘，便于单元测试。
@@ -59,18 +69,16 @@ enum DeviceState {
                 pairingState: connection["pairingState"] as? String
             )
             let transport = (connection["transportType"] as? String ?? "").lowercased()
-            // The user explicitly wants USB only. A paired Wi-Fi/local-network
-            // device must never look installable, otherwise the signer fails at
-            // install time with a confusing “disconnected” error.
+            // Wi-Fi 安装：配过对的设备走 localNetwork（CoreDevice over TCP）
+            // 一样能装，devicectl 自己会建隧道；USB 也照旧支持。
+            let wireless = transport == "localnetwork" || transport == "network" || transport == "wifi"
             let wired = transport == "wired" || transport == "usb"
             let online = isOnline(state)
-            // Only an explicit USB transport counts. A paired Wi-Fi/local
-            // network device is never installable; a wired device is allowed
-            // even while devicectl's list snapshot is still catching up.
             snapshots.append(DeviceStateSnapshot(udid: udid,
                                                  name: name,
-                                                 state: online && !wired ? "network" : state,
-                                                 connected: wired))
+                                                 state: state,
+                                                 connected: online && (wired || wireless || transport.isEmpty),
+                                                 transport: wireless ? "wifi" : (wired ? "usb" : "")))
         }
         return snapshots
     }
@@ -90,7 +98,8 @@ enum DeviceState {
                 map[item.udid] = DeviceStateSnapshot(udid: current.udid,
                                                       name: current.name,
                                                       state: item.state,
-                                                      connected: true)
+                                                      connected: true,
+                                                      transport: current.transport)
             }
         }
         return Array(map.values)

@@ -1,0 +1,46 @@
+--- a/ContentView.swift
++++ b/ContentView.swift
+@@ -308,7 +308,7 @@
+                         .lineLimit(1)
+                     Text(device.connected ? model.t("device.connected") : model.t("device.notConnected"))
+                         .font(.body(10))
+-                        .foregroundStyle(device.connected ? p.verified.opacity(0.8) : p.inkFaint)
++                        .foregroundStyle(device.connected ? p.verified.opacity(0.8) : p.ink)
+                         .lineLimit(1)
+                 }
+                 Spacer(minLength: 2)
+@@ -365,7 +365,7 @@
+                         .lineLimit(1)
+                     Text(cert.expiryLabel)
+                         .font(.data(9.5))
+-                        .foregroundStyle(p.inkFaint)
++                        .foregroundStyle(p.ink)
+                 }
+                 Spacer(minLength: 2)
+                 if !compatible {
+@@ -809,7 +809,7 @@
+                         Text("·").foregroundStyle(p.inkFaint)
+                         Text(nextHint)
+                             .font(.body(11))
+-                            .foregroundStyle(p.inkFaint)
++                            .foregroundStyle(p.ink)
+                             .lineLimit(1)
+                     }
+                 }
+--- a/Theme.swift
++++ b/Theme.swift
+@@ -86,12 +86,12 @@
+         let p = Palette(scheme: scheme)
+         configuration.label
+             .font(.body(13, weight: .semibold))
+-            .foregroundStyle(enabled ? p.chalkOnSignal : p.inkFaint)
++            .foregroundStyle(enabled ? p.chalkOnSignal : p.inkSoft)
+             .padding(.horizontal, 20)
+             .padding(.vertical, 11)
+             .background(
+                 RoundedRectangle(cornerRadius: 7, style: .continuous)
+-                    .fill(enabled ? p.signal : Color.clear)
++                    .fill(enabled ? p.signal : p.paper)
+                     .overlay(
+                         RoundedRectangle(cornerRadius: 7, style: .continuous)
+                             .stroke(enabled ? Color.clear : p.line, lineWidth: 1)

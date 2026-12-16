@@ -59,6 +59,8 @@ struct AppUpdate: Identifiable, Equatable {
 
 @MainActor
 final class UpdateCenterModel: ObservableObject {
+    /// #34 B1：语言由 AppModel 赋值（AppModel.updates = UpdateCenterModel()，init/setLanguage 两处同步）
+    var language: AppLanguage = AppLanguage(rawValue: UserDefaults.standard.string(forKey: "appLanguage") ?? "") ?? .systemDefault
     @Published private(set) var installedApps: [InstalledApp] = []
     @Published private(set) var updates: [AppUpdate] = []
     @Published private(set) var sources: [AppUpdateSource] = []
@@ -115,21 +117,47 @@ final class UpdateCenterModel: ObservableObject {
         }
     }
 
+    /// 把系统错误翻译成用户能转述的一句话（原始英文只进日志，见 error.rawSuffix）。
+    private func friendlyReason(_ error: Error) -> String {
+        if case UpdateError.http(let code) = error {
+            return L10n.text(language, "error.reason.http", String(code))
+        }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain {
+            switch ns.code {
+            case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost:
+                return L10n.text(language, "error.reason.offline")
+            case NSURLErrorTimedOut:
+                return L10n.text(language, "error.reason.timeout")
+            case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed:
+                return L10n.text(language, "error.reason.unreachable")
+            case NSURLErrorBadURL, NSURLErrorUnsupportedURL:
+                return L10n.text(language, "error.reason.badURL")
+            default:
+                break
+            }
+        }
+        if error is DecodingError {
+            return L10n.text(language, "error.reason.badFormat")
+        }
+        return L10n.text(language, "error.reason.unknown")
+    }
+
     func addAltStoreSource(_ input: String) async {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
-            message = "请输入 http/https 源地址"
+            message = L10n.text(language, "updateCenter.source.urlRequired")
             return
         }
         do {
             let source: AltStoreSourcePayload = try await fetchJSON(url)
-            let item = AppUpdateSource(kind: .altStore, name: source.name.isEmpty ? url.host ?? "三方源" : source.name, url: url.absoluteString)
+            let item = AppUpdateSource(kind: .altStore, name: source.name.isEmpty ? url.host ?? L10n.text(language, "updateCenter.source.thirdParty") : source.name, url: url.absoluteString)
             if !sources.contains(where: { $0.kind == .altStore && $0.url == item.url }) {
                 sources.append(item); saveSources()
             }
-            message = "已添加源：\(item.name)"
+            message = L10n.text(language, "updateCenter.source.added", item.name)
         } catch {
-            message = "源读取失败：\(error.localizedDescription)"
+            message = L10n.text(language, "updateCenter.source.readFailed", friendlyReason(error))
         }
     }
 
@@ -164,18 +192,18 @@ final class UpdateCenterModel: ObservableObject {
             .replacingOccurrences(of: "https://github.com/", with: "")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard trimmed.split(separator: "/").count == 2 else {
-            message = "GitHub 仓库格式应为 owner/repo"
+            message = L10n.text(language, "updateCenter.source.repoFormat")
             return
         }
         guard !bundleID.isEmpty else {
-            message = "请选择要关联的已安装 App"
+            message = L10n.text(language, "updateCenter.source.linkApp")
             return
         }
         if !sources.contains(where: { $0.kind == .gitHub && $0.repo == trimmed && $0.bundleID == bundleID }) {
             sources.append(AppUpdateSource(kind: .gitHub, name: trimmed, repo: trimmed, bundleID: bundleID, appName: appName))
             saveSources()
         }
-        message = "已添加 GitHub：\(trimmed)"
+        message = L10n.text(language, "updateCenter.source.githubAdded", trimmed)
     }
 
     func removeSource(_ source: AppUpdateSource) {
@@ -185,54 +213,55 @@ final class UpdateCenterModel: ObservableObject {
 
     func scan(deviceID: String?) async {
         guard let deviceID, !deviceID.isEmpty else {
-            message = "请先选择已连接的设备"
-            appendScanLog("扫描失败：没有选中设备")
+            message = L10n.text(language, "updateCenter.scan.deviceRequired")
+            appendScanLog(L10n.text(language, "updateCenter.scan.noDevice"))
             return
         }
         isScanning = true
         message = nil
-        appendScanLog("开始扫描设备 \(deviceID)")
+        appendScanLog(L10n.text(language, "updateCenter.scan.begin", deviceID))
         defer {
             isScanning = false
-            appendScanLog("扫描结束")
+            appendScanLog(L10n.text(language, "updateCenter.scan.finished"))
         }
         do {
             installedApps = try await fetchInstalledApps(deviceID: deviceID)
-            appendScanLog("读取到 \(installedApps.count) 个已安装 App")
+            appendScanLog(L10n.text(language, "updateCenter.scan.readCount", String(installedApps.count)))
             guard !sources.isEmpty else {
                 updates = []
-                message = "已读取 \(installedApps.count) 个 App；先添加第三方源或 GitHub 仓库"
-                appendScanLog("没有更新源，跳过版本检查")
+                message = L10n.text(language, "updateCenter.scan.readHint", String(installedApps.count))
+                appendScanLog(L10n.text(language, "updateCenter.scan.noSources"))
                 return
             }
             var found: [AppUpdate] = []
             for source in sources {
-                appendScanLog("检查来源：\(source.name)")
+                appendScanLog(L10n.text(language, "updateCenter.scan.checkSource", source.name))
                 switch source.kind {
                 case .altStore:
                     if let update = try await checkAltStore(source: source) {
                         found.append(update)
-                        appendScanLog("发现更新：\(update.app.name) \(update.versionLine)")
+                        appendScanLog(L10n.text(language, "updateCenter.scan.found", update.app.name, update.versionLine))
                     }
                 case .gitHub:
                     if let update = try await checkGitHub(source: source) {
                         found.append(update)
-                        appendScanLog("发现更新：\(update.app.name) \(update.versionLine)")
+                        appendScanLog(L10n.text(language, "updateCenter.scan.found", update.app.name, update.versionLine))
                     }
                 }
             }
             updates = found.sorted { $0.app.name.localizedCaseInsensitiveCompare($1.app.name) == .orderedAscending }
-            message = "扫描 \(installedApps.count) 个 App，发现 \(updates.count) 个更新"
-            appendScanLog("扫描完成：\(updates.count) 个可更新")
+            message = L10n.text(language, "updateCenter.scan.summary", String(installedApps.count), String(updates.count))
+            appendScanLog(L10n.text(language, "updateCenter.scan.done", String(updates.count)))
         } catch {
-            message = "扫描失败：\(error.localizedDescription)"
-            appendScanLog("扫描失败：\(error.localizedDescription)")
+            message = L10n.text(language, "updateCenter.scan.failed", friendlyReason(error))
+            appendScanLog(L10n.text(language, "updateCenter.scan.failed", friendlyReason(error))
+                + L10n.text(language, "error.rawSuffix", error.localizedDescription))
         }
     }
 
     func download(_ update: AppUpdate, installAfter: Bool, batch: Bool = false) {
         guard let remote = update.downloadURL else {
-            downloadError = "这个更新没有可下载的 .ipa"
+            downloadError = L10n.text(language, "updateCenter.download.noIPA")
             return
         }
         if batch {
@@ -278,11 +307,16 @@ final class UpdateCenterModel: ObservableObject {
                 case .failure(let error):
                     if self.isBatchUpdating {
                         if !(error is CancellationError) {
-                            self.downloadError = update.app.name + "：" + error.localizedDescription
+                            self.downloadError = update.app.name + "："
+                                + L10n.text(self.language, "updateCenter.download.failed", self.friendlyReason(error))
+                            self.appendScanLog(L10n.text(self.language, "updateCenter.download.failed", self.friendlyReason(error))
+                                + L10n.text(self.language, "error.rawSuffix", error.localizedDescription))
                         }
                         self.finishBatch()
                     } else if !(error is CancellationError) {
-                        self.downloadError = error.localizedDescription
+                        self.downloadError = L10n.text(self.language, "updateCenter.download.failed", self.friendlyReason(error))
+                        self.appendScanLog(L10n.text(self.language, "updateCenter.download.failed", self.friendlyReason(error))
+                            + L10n.text(self.language, "error.rawSuffix", error.localizedDescription))
                     }
                 }
             }
@@ -327,7 +361,7 @@ final class UpdateCenterModel: ObservableObject {
             return
         }
         let item = batchQueue.removeFirst()
-        batchStatus = "正在下载 " + String(batchURLs.count + 1) + "/" + String(batchTotal) + " · " + item.app.name
+        batchStatus = L10n.text(language, "updateCenter.batch.downloading", String(batchURLs.count + 1), String(batchTotal), item.app.name)
         download(item, installAfter: false, batch: true)
     }
 

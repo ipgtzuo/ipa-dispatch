@@ -153,9 +153,34 @@ struct DeviceRecord: Identifiable, Codable, Equatable {
     var state: String
     var connected: Bool
     var lastSeen: Date
+    /// "wifi" | "usb" | ""，来自 devicectl 的 connection.transportType。
+    var transport: String = ""
 
     var id: String { udid }
     var stateLabel: String { connected ? state : "disconnected" }
+    var isWireless: Bool { transport == "wifi" }
+
+    enum CodingKeys: String, CodingKey { case udid, name, state, connected, lastSeen, transport }
+
+    init(udid: String, name: String, state: String, connected: Bool, lastSeen: Date, transport: String = "") {
+        self.udid = udid
+        self.name = name
+        self.state = state
+        self.connected = connected
+        self.lastSeen = lastSeen
+        self.transport = transport
+    }
+
+    // 老的 devices.json 没有 transport 字段，缺省按未知处理，不能解码失败。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        udid = try c.decode(String.self, forKey: .udid)
+        name = try c.decode(String.self, forKey: .name)
+        state = try c.decode(String.self, forKey: .state)
+        connected = try c.decode(Bool.self, forKey: .connected)
+        lastSeen = try c.decode(Date.self, forKey: .lastSeen)
+        transport = try c.decodeIfPresent(String.self, forKey: .transport) ?? ""
+    }
 }
 
 struct CertificateRecord: Identifiable, Codable, Equatable {

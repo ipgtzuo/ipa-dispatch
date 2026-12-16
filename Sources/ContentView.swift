@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
-    @StateObject private var updates = UpdateCenterModel()
+    private var updates: UpdateCenterModel { model.updates }
     @State private var showUpdates = false
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
@@ -11,30 +11,32 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             p.paper.ignoresSafeArea()
-            VStack(spacing: 0) {
-                TopBar(showUpdates: $showUpdates)
-                Hairline()
-                HStack(spacing: 0) {
-                    TargetSidebar()
-                        .frame(width: 224)
-                    Rectangle().fill(p.line).frame(width: 1)
-                    ManifestPane()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Rectangle().fill(p.line).frame(width: 1)
-                    DispatchSlip()
-                        .frame(width: 312)
+            HStack(spacing: 0) {
+                TargetSidebar()
+                    .frame(width: Theme.railWidth)
+                VStack(spacing: 0) {
+                    TopBar(showUpdates: $showUpdates)
+                    HStack(alignment: .top, spacing: 20) {
+                        ManifestPane()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        DispatchSlip()
+                            .frame(width: Theme.listPanelWidth)
+                    }
+                    .padding(.horizontal, 28)
+                    .padding(.top, 16)
+                    .padding(.bottom, 10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    BottomBar()
+                        .padding(.horizontal, 28)
+                        .padding(.bottom, 8)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Hairline()
-                BottomBar()
-                    .frame(height: 66)
             }
             // 配合 WindowConfigurator 的 .fullSizeContentView：忽略系统 titlebar 留下的
-            // 顶部安全区，让自定义顶栏从窗口最上沿开始，logo 与交通灯同处一排。
+            // 顶部安全区，让 rail 从窗口最上沿开始，交通灯落在 rail 上。
             .ignoresSafeArea(.all, edges: .top)
         }
-        .frame(minWidth: 1040, minHeight: 660)
+        .frame(minWidth: 1120, minHeight: 688)
         .background(WindowConfigurator())
         .sheet(isPresented: $model.showPassword) {
             PasswordSheet().environmentObject(model)
@@ -85,51 +87,66 @@ private struct TopBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // 品牌区：真实应用图标 + 标题，整体靠左；图标资源缺失时 AppLogoMark 会回退到矢量方块。
-            AppLogoMark(size: 34)
-                .padding(.trailing, 11)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text("IPA Dispatch")
-                    .font(.display(17))
-                    .foregroundStyle(p.ink)
-                Text(model.t("app.subtitle"))
-                    .font(.body(10))
-                    .foregroundStyle(p.inkSoft)
-            }
-
             Spacer(minLength: 20)
 
             // 语言切换与刷新组成一对完全一致的 28px 工具按钮，留在右上角。
             // 左侧品牌区只放图标与标题，不再塞工具控件。
             HStack(spacing: 8) {
-                TopToolButton(helpText: "应用更新") {
+                TopToolButton(helpText: model.t("updateCenter.open")) {
                     showUpdates = true
                 } label: {
                     Image(systemName: "arrow.down.app")
                 }
 
-                TopToolButton(helpText: model.t("language")) {
-                    model.setLanguage(model.language == .zh ? .en : .zh)
+                Menu {
+                    Button {
+                        model.setLanguage(.zh)
+                    } label: {
+                        HStack {
+                            Image(systemName: model.language == .zh ? "checkmark" : " ")
+                            Text(model.t("app.menu.languageZh"))
+                        }
+                    }
+                    Button {
+                        model.setLanguage(.en)
+                    } label: {
+                        HStack {
+                            Image(systemName: model.language == .en ? "checkmark" : " ")
+                            Text("English")
+                        }
+                    }
                 } label: {
                     Text(model.language.shortLabel)
-                        .font(.data(10, weight: .semibold))
+                        .font(.data(10.5, weight: .semibold))
+                        .foregroundStyle(p.inkSoft)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(p.paperRaised)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .stroke(p.line, lineWidth: 1)
+                        )
+                )
+                .help(model.t("language"))
 
                 TopToolButton(helpText: model.t("refresh")) {
                     Task { await model.refreshDevices() }
                 } label: {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.body(11, weight: .medium))
                 }
 
             }
         }
-        .padding(.leading, 78)
-        .padding(.trailing, 20)
-        // 内容在 56px 顶栏里略微偏上：logo 比 12px 的交通灯大得多，
-        // 纯居中会让它的中心比交通灯低约 12px，加底部留白后两者更接近同一排。
-        .padding(.bottom, 12)
+        .padding(.trailing, 28)
+        .padding(.top, 14)
+        .padding(.bottom, 2)
         .frame(height: 56)
     }
 }
@@ -141,27 +158,32 @@ private struct TargetSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                AppLogoMark(size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("IPA Dispatch")
+                        .font(.display(19))
+                        .foregroundStyle(p.railText)
+                    Text(model.t("app.subtitle"))
+                        .font(.body(10.5))
+                        .foregroundStyle(p.railTextSecondary)
+                }
+                Spacer()
+            }
+            .padding(.bottom, 18)
+
             HStack(spacing: 6) {
                 Text(model.t("sidebar.devices"))
                     .font(.body(11.5, weight: .semibold))
-                    .foregroundStyle(p.ink)
+                    .foregroundStyle(p.railTextSecondary)
                 Spacer()
-                Button {
-                    Task { await model.refreshDevices() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(p.inkFaint)
-                }
-                .buttonStyle(.plain)
-                .help(model.t("device.refresh"))
             }
             .padding(.bottom, 8)
 
             if model.devices.isEmpty {
                 Text(model.t("sidebar.noDevices"))
                     .font(.body(10.5))
-                    .foregroundStyle(p.inkFaint)
+                    .foregroundStyle(p.railTextSecondary)
                     .padding(.vertical, 8)
             } else {
                 VStack(spacing: 2) {
@@ -171,31 +193,31 @@ private struct TargetSidebar: View {
                 }
             }
 
-            SlipRule().padding(.vertical, 10)
+            Rectangle().fill(p.railHairline).frame(height: 1).padding(.vertical, 10)
 
             HStack(spacing: 6) {
                 Text(model.t("sidebar.certificates"))
                     .font(.body(11.5, weight: .semibold))
-                    .foregroundStyle(p.ink)
+                    .foregroundStyle(p.railTextSecondary)
                 Spacer()
                 Button {
                     model.openCertificateManager()
                 } label: {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(p.inkFaint)
+                        .font(.body(10.5, weight: .semibold))
+                        .foregroundStyle(p.railTextSecondary)
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.t("sidebar.manage"))
             }
-            .padding(.bottom, 7)
+            .padding(.bottom, 8)
 
             if model.certificates.isEmpty {
                 Text(model.t("sidebar.noCertificates"))
                     .font(.body(10.5))
-                    .foregroundStyle(p.inkFaint)
+                    .foregroundStyle(p.railTextSecondary)
                     .padding(.vertical, 8)
             } else {
                 ScrollView {
@@ -217,11 +239,11 @@ private struct TargetSidebar: View {
                 .padding(.top, 14)
                 .padding(.bottom, 10)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 16)
+        .padding(.horizontal, 20)
+        .padding(.top, 40)
         .padding(.bottom, 14)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(p.paperDeep)
+        .background(Theme.railGradient)
     }
 }
 
@@ -232,8 +254,11 @@ private struct ReadinessCard: View {
     private var p: Palette { Palette(scheme: scheme) }
 
     private var checks: [(String, Bool)] {
-        [
-            (model.t("check.device"), model.selectedDevice?.connected ?? false),
+        let device = model.selectedDevice
+        let deviceText = model.t("check.device")
+            + (device?.connected == true ? " · " + model.transportLabel(device!) : "")
+        return [
+            (deviceText, device?.connected ?? false),
             (model.t("check.cert"), model.selectedCertificate?.valid ?? false),
             (model.t("check.packages"),
              !model.items.isEmpty && !model.isReading && !model.items.contains { $0.bundleID.isEmpty })
@@ -243,25 +268,25 @@ private struct ReadinessCard: View {
     private var passedCount: Int { checks.filter { $0.1 }.count }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text(model.t("check.title"))
-                    .font(.body(11, weight: .semibold))
-                    .foregroundStyle(p.ink)
+                    .font(.body(11.5, weight: .semibold))
+                    .foregroundStyle(p.railText)
                 Spacer()
                 Text("\(passedCount)/\(checks.count)")
                     .font(.data(9.5, weight: .semibold))
-                    .foregroundStyle(passedCount == checks.count ? p.verified : p.inkSoft)
+                    .foregroundStyle(passedCount == checks.count ? p.railVerified : p.railTextSecondary)
             }
 
             ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     Image(systemName: check.1 ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(check.1 ? p.verified : p.inkFaint)
+                        .font(.body(10.5, weight: .semibold))
+                        .foregroundStyle(check.1 ? p.railVerified : p.railText)
                     Text(check.0)
                         .font(.body(10.5))
-                        .foregroundStyle(check.1 ? p.inkSoft : p.ink)
+                        .foregroundStyle(check.1 ? p.railTextSecondary : p.railText)
                         .lineLimit(1)
                     Spacer(minLength: 2)
                 }
@@ -269,18 +294,18 @@ private struct ReadinessCard: View {
 
             Text(model.canInstall ? model.t("check.allReady") : model.t("check.hint"))
                 .font(.body(9.5))
-                .foregroundStyle(model.canInstall ? p.verified : p.inkFaint)
+                .foregroundStyle(model.canInstall ? p.railVerified : p.railText)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 1)
+                .padding(.top, 2)
         }
-        .padding(11)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(p.card)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(p.railField)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(p.line, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(p.railHairline, lineWidth: 1)
                 )
         )
     }
@@ -299,36 +324,36 @@ private struct DeviceSidebarRow: View {
         } label: {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(device.connected ? p.verified : p.inkFaint)
+                    .fill(device.connected ? p.railVerified : p.railTextMuted)
                     .frame(width: 6, height: 6)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(device.name)
-                        .font(.body(12, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? p.ink : p.inkSoft)
+                        .font(.body(12.5, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? p.railText : p.railTextSecondary)
                         .lineLimit(1)
-                    Text(device.connected ? model.t("device.connected") : model.t("device.notConnected"))
-                        .font(.body(10))
-                        .foregroundStyle(device.connected ? p.verified.opacity(0.8) : p.inkFaint)
+                    Text(device.connected ? model.deviceConnectionText(device) : model.t("device.notConnected"))
+                        .font(.body(10.5))
+                        .foregroundStyle(device.connected ? p.railVerified.opacity(0.82) : p.railText)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 2)
                 if selected {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(p.ink)
+                        .font(.body(8.5, weight: .bold))
+                        .foregroundStyle(p.railText)
                 }
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(selected ? p.paperRaised : Color.clear)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(selected ? p.railSelection : Color.clear)
             )
             .overlay(alignment: .leading) {
                 if selected {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .fill(p.signal)
                         .frame(width: 2, height: 18)
                 }
@@ -356,39 +381,39 @@ private struct CertificateSidebarRow: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: cert.valid ? "checkmark.seal.fill" : "xmark.seal.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(cert.valid ? p.verified : p.danger)
+                    .font(.body(11, weight: .medium))
+                    .foregroundStyle(cert.valid ? p.railVerified : p.railDanger)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(cert.isBuiltIn ? model.t("cert.builtIn") : cert.displayName)
                         .font(.body(11.5, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? p.ink : p.inkSoft)
+                        .foregroundStyle(selected ? p.railText : p.railTextSecondary)
                         .lineLimit(1)
                     Text(cert.expiryLabel)
                         .font(.data(9.5))
-                        .foregroundStyle(p.inkFaint)
+                        .foregroundStyle(p.railText)
                 }
                 Spacer(minLength: 2)
                 if !compatible {
                     Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(p.danger.opacity(0.8))
+                        .font(.body(8.5, weight: .semibold))
+                        .foregroundStyle(p.railDanger.opacity(0.82))
                 } else if selected {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(p.ink)
+                        .font(.body(8.5, weight: .bold))
+                        .foregroundStyle(p.railText)
                 }
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(selected ? p.paperRaised : Color.clear)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(selected ? p.railSelection : Color.clear)
             )
             .overlay(alignment: .leading) {
                 if selected {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .fill(p.signal)
                         .frame(width: 2, height: 18)
                 }
@@ -420,15 +445,17 @@ private struct DeviceMenu: View {
                             Image(systemName: item.udid == model.selectedDeviceID ? "checkmark" : (item.connected ? "iphone" : "iphone.slash"))
                             Text(item.name)
                             Text(item.connected
-                                 ? (item.state.lowercased().contains("paired") ? model.t("device.pairedLocal") : model.t("device.connected"))
+                                 ? (item.state.lowercased().contains("paired") ? model.t("device.pairedLocal") : model.deviceConnectionText(item))
                                  : model.t("device.notConnected"))
                         }
                     }
                 }
             }
             Divider()
-            Button(model.t("device.refresh")) {
+            Button {
                 Task { await model.refreshDevices() }
+            } label: {
+                Label(model.t("device.refresh"), systemImage: "arrow.clockwise")
             }
         } label: {
             StatusChip(
@@ -470,8 +497,12 @@ private struct CertificateMenu: View {
                 }
             }
             Divider()
-            Button(model.t("cert.manage")) { model.openCertificateManager() }
-            Button(model.t("cert.import")) { model.openImportCertificate() }
+            Button { model.openCertificateManager() } label: {
+                Label(model.t("cert.manage"), systemImage: "lock.shield")
+            }
+            Button { model.openImportCertificate() } label: {
+                Label(model.t("cert.import"), systemImage: "square.and.arrow.down")
+            }
         } label: {
             StatusChip(
                 icon: "checkmark.seal",
@@ -510,10 +541,10 @@ private struct TopToolButton<Label: View>: View {
                 .foregroundStyle(p.inkSoft)
                 .frame(width: 28, height: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(p.paperRaised)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .stroke(p.line, lineWidth: 1)
                         )
                 )
@@ -545,7 +576,7 @@ private struct ManifestPane: View {
                     .font(.data(9.5))
                     .foregroundStyle(p.inkSoft)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 4)
                     .background(
                         Capsule().fill(p.card)
                             .overlay(Capsule().stroke(p.line, lineWidth: 1))
@@ -584,10 +615,9 @@ private struct ManifestPane: View {
                 .scrollIndicators(.hidden)
             }
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 24)
-        .padding(.bottom, 12)
+        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .panelSurface()
         .contentShape(Rectangle())
         .dropDestination(for: URL.self) { urls, _ in
             model.add(urls)
@@ -620,7 +650,7 @@ private struct DispatchSlip: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(model.t("dispatch.title"))
-                        .font(.display(18))
+                        .font(.display(17))
                         .foregroundStyle(p.ink)
                     Text(model.t("dispatch.no", String(format: "%03d", model.items.count)))
                         .font(.data(9.5))
@@ -633,9 +663,10 @@ private struct DispatchSlip: View {
             .padding(.bottom, 14)
 
             SlipSection(title: model.t("destination")) {
+
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "iphone")
-                        .font(.system(size: 23, weight: .light))
+                        .font(.body(22, weight: .light))
                         .foregroundStyle(p.ink)
                         .frame(width: 24)
                     VStack(alignment: .leading, spacing: 4) {
@@ -643,12 +674,12 @@ private struct DispatchSlip: View {
                             .font(.body(14, weight: .semibold))
                             .foregroundStyle(p.ink)
                         Text(device?.udid ?? "—")
-                            .font(.data(10))
+                            .font(.data(10.5))
                             .foregroundStyle(p.inkSoft)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .help(device?.udid ?? "")
-                        HStack(spacing: 5) {
+                        HStack(spacing: 6) {
                             Circle()
                                 .fill(device?.connected == true ? p.verified : p.inkFaint)
                                 .frame(width: 5, height: 5)
@@ -658,22 +689,60 @@ private struct DispatchSlip: View {
                         }
                     }
                 }
+                    .contentShape(Rectangle())
+                    .frame(minHeight: 44, alignment: .topLeading)
+
+                .overlay(alignment: .topLeading) {
+                    Menu {
+                        if model.devices.isEmpty {
+                            Text(model.t("device.noneAvailable"))
+                        } else {
+                            ForEach(model.devices) { item in
+                                Button {
+                                    model.selectDevice(item.udid)
+                                } label: {
+                                    HStack {
+                                        Image(systemName: item.udid == model.selectedDeviceID ? "checkmark" : (item.connected ? "iphone" : "iphone.slash"))
+                                        Text(item.name)
+                                        Text(item.connected
+                                             ? (item.state.lowercased().contains("paired") ? model.t("device.pairedLocal") : model.deviceConnectionText(item))
+                                             : model.t("device.notConnected"))
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                        Button {
+                            Task { await model.refreshDevices() }
+                        } label: {
+                            Label(model.t("device.refresh"), systemImage: "arrow.clockwise")
+                        }
+
+                    } label: {
+                        Color.clear
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
             }
 
             SlipRule()
 
             SlipSection(title: model.t("signing")) {
-                VStack(alignment: .leading, spacing: 5) {
+
+                VStack(alignment: .leading, spacing: 6) {
                     Text(cert.map { $0.isBuiltIn ? model.t("cert.builtIn") : $0.displayName } ?? model.t("profile.none"))
                         .font(.body(12.5, weight: .medium))
                         .foregroundStyle(p.ink)
                         .lineLimit(2)
                     HStack(spacing: 6) {
                         Text(model.t("team"))
-                            .font(.body(10))
+                            .font(.body(10.5))
                             .foregroundStyle(p.inkFaint)
                         Text(cert?.teamID.isEmpty == false ? cert!.teamID : "—")
-                            .font(.data(10))
+                            .font(.data(10.5))
                             .foregroundStyle(p.inkSoft)
                     }
                     Text(cert?.appID.isEmpty == false ? cert!.appID : "—")
@@ -684,10 +753,10 @@ private struct DispatchSlip: View {
                         .help(cert?.appID ?? "")
                     HStack(spacing: 6) {
                         Text(cert?.valid == true ? model.t("validUntil") : model.t("expired"))
-                            .font(.body(10))
+                            .font(.body(10.5))
                             .foregroundStyle(p.inkFaint)
                         Text(cert?.expiryLabel ?? "—")
-                            .font(.data(10))
+                            .font(.data(10.5))
                             .foregroundStyle(cert?.valid == true ? p.verified : p.danger)
                     }
                     if let cert {
@@ -696,9 +765,47 @@ private struct DispatchSlip: View {
                              : (cert.provisionedDevices.count == 1
                                 ? model.t("cert.deviceCount.one")
                                 : model.t("cert.deviceCount", String(cert.provisionedDevices.count))))
-                            .font(.body(10))
+                            .font(.body(10.5))
                             .foregroundStyle(p.inkFaint)
                     }
+                }
+                    .contentShape(Rectangle())
+                    .frame(minHeight: 44, alignment: .topLeading)
+
+                .overlay(alignment: .topLeading) {
+                    Menu {
+                        if model.certificates.isEmpty {
+                            Text(model.t("cert.none"))
+                        } else {
+                            ForEach(model.certificates) { item in
+                                let compatible = model.selectedDevice.map { item.supports($0.udid) } ?? true
+                                Button {
+                                    model.selectCertificate(item.id)
+                                } label: {
+                                    HStack {
+                                        Image(systemName: item.id == model.selectedCertificateID ? "checkmark" : (compatible ? "checkmark.seal" : "xmark.seal"))
+                                        Text(item.isBuiltIn ? model.t("cert.builtIn") : item.displayName)
+                                        Text(item.expiryLabel)
+                                    }
+                                }
+                                .disabled(!compatible)
+                            }
+                        }
+                        Divider()
+                        Button { model.openCertificateManager() } label: {
+                            Label(model.t("cert.manage"), systemImage: "lock.shield")
+                        }
+                        Button { model.openImportCertificate() } label: {
+                            Label(model.t("cert.import"), systemImage: "square.and.arrow.down")
+                        }
+
+                    } label: {
+                        Color.clear
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
 
@@ -726,21 +833,19 @@ private struct DispatchSlip: View {
                 }
                 .padding(12)
                 .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(p.card)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .stroke(p.line, lineWidth: 1)
                         )
                 )
             }
 
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 20)
-        .padding(.bottom, 18)
+        .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(p.paperRaised)
+        .panelSurface()
     }
 }
 
@@ -756,17 +861,17 @@ private struct SlipSection<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 7) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Circle().fill(p.signal).frame(width: 5, height: 5)
                 Text(title.uppercased())
-                    .font(.body(11, weight: .semibold))
-                    .tracking(0.6)
+                    .font(.body(11.5, weight: .semibold))
+                    .tracking(0.5)
                     .foregroundStyle(p.ink)
             }
             content
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 14)
     }
 }
 
@@ -774,7 +879,7 @@ private struct SlipRule: View {
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
     var body: some View {
-        Rectangle().fill(p.line.opacity(0.8)).frame(height: 1)
+        Rectangle().fill(p.line.opacity(0.82)).frame(height: 1)
     }
 }
 
@@ -796,7 +901,7 @@ private struct BottomBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Circle()
                         .fill(model.isInstalling ? p.signal : (model.canInstall ? p.verified : p.inkFaint))
@@ -808,8 +913,8 @@ private struct BottomBar: View {
                     if !model.canInstall && !model.isInstalling {
                         Text("·").foregroundStyle(p.inkFaint)
                         Text(nextHint)
-                            .font(.body(11))
-                            .foregroundStyle(p.inkFaint)
+                            .font(.body(11.5))
+                            .foregroundStyle(p.ink)
                             .lineLimit(1)
                     }
                 }
@@ -855,10 +960,14 @@ private struct BottomBar: View {
             }
             .buttonStyle(SecondaryButtonStyle())
             .disabled(model.isInstalling || !(model.selectedDevice?.connected ?? false))
-            .help(model.selectedDevice?.connected == true ? model.t("install.signed") : model.t("device.notConnected"))
+            .help(model.selectedDevice?.connected == true
+                  ? model.t("install.signed") + " · " + model.transportLabel(model.selectedDevice!)
+                  : model.t("device.notConnected"))
 
             if !model.items.isEmpty && !model.isInstalling {
-                Button(model.t("clear")) { model.clear() }
+                Button { model.clear() } label: {
+                    Label(model.t("clear"), systemImage: "trash")
+                }
                     .buttonStyle(SecondaryButtonStyle())
             }
 
@@ -874,11 +983,11 @@ private struct BottomBar: View {
             }
             .buttonStyle(PrimaryButtonStyle(enabled: model.canInstall || model.isInstalling))
             .disabled(!model.canInstall && !model.isInstalling)
-            .help(!model.canInstall && !model.isInstalling ? nextHint : model.t("install"))
-            .keyboardShortcut(.return, modifiers: [])
+            .help((!model.canInstall && !model.isInstalling ? nextHint : model.t("install"))
+                  + (model.selectedDevice?.connected == true
+                     ? " · " + model.transportLabel(model.selectedDevice!) : ""))
+            .keyboardShortcut(.return, modifiers: .command)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 12)
-        .background(p.paperRaised)
+        .padding(.vertical, 6)
     }
 }

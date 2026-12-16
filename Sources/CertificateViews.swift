@@ -23,7 +23,7 @@ struct CertificateManagerSheet: View {
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.body(11, weight: .semibold))
                         .foregroundStyle(p.inkSoft)
                 }
                 .buttonStyle(.plain)
@@ -33,7 +33,7 @@ struct CertificateManagerSheet: View {
             if model.certificates.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.seal")
-                        .font(.system(size: 28, weight: .light))
+                        .font(.body(28, weight: .light))
                         .foregroundStyle(p.inkFaint)
                     Text(model.t("cert.none"))
                         .font(.body(13))
@@ -72,7 +72,9 @@ struct CertificateManagerSheet: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 Spacer()
-                Button(model.t("common.done")) { dismiss() }
+                Button { dismiss() } label: {
+                    Label(model.t("common.done"), systemImage: "checkmark")
+                }
                     .buttonStyle(PrimaryButtonStyle())
             }
             .padding(.top, 14)
@@ -86,11 +88,15 @@ struct CertificateManagerSheet: View {
             titleVisibility: .visible
         ) {
             if let target = deleteTarget {
-                Button(model.t("common.delete"), role: .destructive) {
+                Button(role: .destructive) {
                     model.deleteCertificate(target)
                     deleteTarget = nil
+                } label: {
+                    Label(model.t("common.delete"), systemImage: "trash")
                 }
-                Button(model.t("cancel"), role: .cancel) { deleteTarget = nil }
+                Button(role: .cancel) { deleteTarget = nil } label: {
+                    Label(model.t("cancel"), systemImage: "xmark")
+                }
             }
         }
     }
@@ -114,10 +120,10 @@ private struct CertificateRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(cert.valid ? p.verifiedSoft : p.signalSoft)
                     Image(systemName: cert.valid ? "checkmark.seal.fill" : "xmark.seal.fill")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.body(16, weight: .medium))
                         .foregroundStyle(cert.valid ? p.verified : p.danger)
                 }
                 .frame(width: 38, height: 38)
@@ -165,13 +171,13 @@ private struct CertificateRow: View {
                         .foregroundStyle(p.verified)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
-                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(p.verified.opacity(0.7)))
+                        .overlay(RoundedRectangle(cornerRadius: 2).stroke(p.verified.opacity(0.7)))
                 }
             }
 
             HStack(spacing: 6) {
                 Image(systemName: "iphone")
-                    .font(.system(size: 9))
+                    .font(.body(9))
                     .foregroundStyle(p.inkFaint)
                 if cert.allDevices {
                     Text(model.t("cert.allDevices"))
@@ -185,10 +191,10 @@ private struct CertificateRow: View {
                     ForEach(cert.provisionedDevices.prefix(3), id: \.self) { udid in
                         Text(deviceLabel(for: udid))
                             .font(.data(8))
-                            .foregroundStyle(p.inkSoft)
+                            .foregroundStyle(p.ink)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 3).fill(p.paperDeep))
+                            .background(RoundedRectangle(cornerRadius: 2).fill(p.paperDeep))
                     }
                     if cert.provisionedDevices.count > 3 {
                         Text("+\(cert.provisionedDevices.count - 3)")
@@ -197,12 +203,14 @@ private struct CertificateRow: View {
                     }
                 }
                 Spacer()
-                Button(model.t("cert.choose")) { onSelect() }
+                Button { onSelect() } label: {
+                    Label(model.t("cert.choose"), systemImage: "checkmark.seal")
+                }
                     .buttonStyle(SecondaryButtonStyle())
                 if !cert.isBuiltIn {
                     Button(role: .destructive) { onDelete() } label: {
                         Image(systemName: "trash")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.body(10, weight: .medium))
                             .foregroundStyle(p.inkFaint)
                     }
                     .buttonStyle(.plain)
@@ -255,7 +263,7 @@ struct ImportCertificateSheet: View {
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.body(11, weight: .semibold))
                         .foregroundStyle(p.inkSoft)
                 }
                 .buttonStyle(.plain)
@@ -321,6 +329,14 @@ struct ImportCertificateSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if !canSubmit {
+                Text(importBlockedReason)
+                    .font(.body(10))
+                    .foregroundStyle(p.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
+
             HStack {
                 if model.isImportingCertificate {
                     ProgressView().controlSize(.small)
@@ -329,9 +345,13 @@ struct ImportCertificateSheet: View {
                         .foregroundStyle(p.inkSoft)
                 }
                 Spacer()
-                Button(model.t("cancel")) { dismiss() }
+                Button { dismiss() } label: {
+                    Label(model.t("cancel"), systemImage: "xmark")
+                }
                     .buttonStyle(SecondaryButtonStyle())
-                Button(model.t("cert.import.button")) { submit() }
+                Button { submit() } label: {
+                    Label(model.t("cert.import.button"), systemImage: "square.and.arrow.down")
+                }
                     .buttonStyle(PrimaryButtonStyle(enabled: canSubmit))
                     .disabled(!canSubmit || model.isImportingCertificate)
             }
@@ -361,11 +381,19 @@ struct ImportCertificateSheet: View {
         p12URL != nil && profileURL != nil && !password.isEmpty
     }
 
+    /// 第 10 条：把「为什么不能点」写成一句话，替代无解释的灰按钮
+    private var importBlockedReason: String {
+        if p12URL == nil { return model.t("cert.import.reason.p12") }
+        if profileURL == nil { return model.t("cert.import.reason.profile") }
+        if password.isEmpty { return model.t("cert.import.reason.password") }
+        return ""
+    }
+
     private var fieldBackground: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
             .fill(p.paperRaised)
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .stroke(p.line, lineWidth: 1)
             )
     }
@@ -373,7 +401,7 @@ struct ImportCertificateSheet: View {
     private func fileRow(title: String, url: URL?, choose: String, action: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "doc")
-                .font(.system(size: 12))
+                .font(.body(12))
                 .foregroundStyle(url == nil ? p.inkFaint : p.verified)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

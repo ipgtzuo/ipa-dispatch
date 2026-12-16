@@ -24,14 +24,14 @@ struct AppLogoMark: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.29, style: .continuous))
                     // 只留一圈几乎看不见的边界，避免深色图标糊进深色顶栏；不加阴影。
                     .overlay(
-                        RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                            .strokeBorder(p.line.opacity(0.5), lineWidth: 0.5)
+                        RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
+                            .strokeBorder(p.line.opacity(0.55), lineWidth: 0.5)
                     )
             } else {
-                BrandMark()
+                BrandMark(size: size)
             }
         }
         .accessibilityLabel("IPA Dispatch")
@@ -40,17 +40,19 @@ struct AppLogoMark: View {
 
 struct BrandMark: View {
     @Environment(\.colorScheme) private var scheme
+    /// 与 `AppLogoMark` 同档：同一 size 下 icns 与矢量回退必须一样大（spec §4）。
+    var size: CGFloat = 24
     var body: some View {
         let p = Palette(scheme: scheme)
         ZStack {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(p.signal)
-            Image(systemName: "arrow.down.to.line.compact")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(p.chalkOnSignal)
+            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
+                .fill(p.signal)                       // accent.mark（纯图形）
+            Image(systemName: "arrow.down.to.line")
+                .font(.body(13, weight: .bold))
+                .foregroundStyle(p.chalkOnSignal)     // text.onAccent
         }
-        .frame(width: 29, height: 29)
-        .shadow(color: p.shadow, radius: 5, x: 0, y: 2)
+        .frame(width: size, height: size)
+        // 不做阴影：Logo 是展示件，加阴影会与可点按钮混淆（spec §4）。
     }
 }
 
@@ -65,7 +67,7 @@ struct StatusChip: View {
         let p = Palette(scheme: scheme)
         HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .medium))
+                .font(.body(11, weight: .medium))
                 .foregroundStyle(active ? p.verified : p.inkFaint)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
@@ -78,17 +80,17 @@ struct StatusChip: View {
                     .lineLimit(1)
             }
             Image(systemName: "chevron.down")
-                .font(.system(size: 7, weight: .semibold))
+                .font(.body(8.5, weight: .semibold))
                 .foregroundStyle(p.inkFaint)
                 .padding(.leading, 1)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(p.paperRaised)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .stroke(p.line, lineWidth: 1)
                 )
         )
@@ -112,16 +114,14 @@ struct StatusStamp: View {
             }
         }()
         Text(model.t("stamp.\(status.rawValue)"))
-            .font(.data(8.5, weight: .semibold))
-            .tracking(0.7)
+            .font(.data(10.5, weight: .semibold))
             .foregroundStyle(color)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .overlay(
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .stroke(color.opacity(0.75), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .stroke(color.opacity(0.82), lineWidth: 1)
             )
-            .rotationEffect(.degrees(-2))
     }
 }
 
@@ -134,14 +134,14 @@ struct AppTile: View {
         let p = Palette(scheme: scheme)
         let tint = index.isMultiple(of: 3) ? p.signal : (index.isMultiple(of: 2) ? p.verified : p.inkSoft)
         ZStack {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(p.paperDeep)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(p.line, lineWidth: 1)
                 )
             Text(initial)
-                .font(.display(19))
+                .font(.display(17))
                 .foregroundStyle(p.ink)
             Rectangle()
                 .fill(tint)
@@ -161,15 +161,15 @@ struct InlineLogView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Circle().fill(p.signal).frame(width: 5, height: 5)
                 Text(model.t("runLog"))
-                    .font(.data(9, weight: .semibold))
+                    .font(.data(9.5, weight: .semibold))
                     .tracking(0.5)
                     .foregroundStyle(p.consoleText)
                 Text(model.t("lines", String(entries.count)))
                     .font(.data(8.5))
-                    .foregroundStyle(p.consoleText.opacity(0.45))
+                    .foregroundStyle(p.consoleText.opacity(0.55))
                 Spacer()
                 Button {
                     let text = entries.map(\.text).joined(separator: "\n")
@@ -183,7 +183,7 @@ struct InlineLogView: View {
                         Text(model.t(copied ? "copied" : "copy"))
                     }
                     .font(.data(8.5))
-                    .foregroundStyle(copied ? p.verified : p.consoleText.opacity(0.65))
+                    .foregroundStyle(copied ? p.verified : p.consoleText.opacity(0.55))
                 }
                 .buttonStyle(.plain)
                 .help(model.t("copy"))
@@ -193,12 +193,12 @@ struct InlineLogView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1.5) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(entries) { entry in
                             Text(entry.text)
-                                .font(.data(9.2))
-                                .lineSpacing(1.2)
-                                .foregroundStyle(entry.isError ? Color(red: 0.95, green: 0.48, blue: 0.37) : p.consoleText)
+                                .font(.data(9.5))
+                                .lineSpacing(1.5)
+                                .foregroundStyle(entry.isError ? p.consoleTextDanger : p.consoleText)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id(entry.id)
@@ -216,10 +216,10 @@ struct InlineLogView: View {
             }
         }
         .background(p.console)
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(p.consoleText.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(p.consoleText.opacity(0.1), lineWidth: 1)
         )
     }
 }
@@ -230,6 +230,7 @@ struct ManifestRow: View {
     let item: IPAItem
     let index: Int
     @State private var logOpen = false
+    @State private var hovering = false
 
     private var itemLogs: [LogEntry] { model.itemLogs[item.id] ?? [] }
 
@@ -237,12 +238,12 @@ struct ManifestRow: View {
         let p = Palette(scheme: scheme)
         let selected = model.selectedItemIDs.contains(item.id)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 13) {
+            HStack(spacing: 14) {
                 Button {
                     model.toggleSelection(item.id)
                 } label: {
                     Image(systemName: selected ? "checkmark.square.fill" : "square")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.body(12.5, weight: .medium))
                         .foregroundStyle(selected ? p.signal : p.inkFaint)
                         .frame(width: 18, height: 22)
                         .contentShape(Rectangle())
@@ -252,18 +253,18 @@ struct ManifestRow: View {
                 .help(model.t("select"))
 
                 Text(String(format: "%02d", index + 1))
-                    .font(.data(9))
+                    .font(.data(9.5))
                     .foregroundStyle(p.inkFaint)
                     .frame(width: 22, alignment: .leading)
 
                 AppTile(initial: item.initial, index: index)
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(item.name)
                         .font(.body(14, weight: .semibold))
                         .foregroundStyle(p.ink)
                         .lineLimit(1)
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         Text(item.bundleID.isEmpty ? model.t("readingBundle") : item.bundleID)
                             .font(.data(9.5))
                             .foregroundStyle(p.inkSoft)
@@ -293,63 +294,53 @@ struct ManifestRow: View {
                         model.installSigned(item)
                     } label: {
                         Image(systemName: "arrow.down.to.line")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(model.selectedDevice?.connected == true ? p.inkSoft : p.inkFaint)
-                            .frame(width: 22, height: 22)
+                            .font(.body(11, weight: .semibold))
+                            .foregroundStyle(model.selectedDevice?.connected == true ? (hovering ? p.ink : p.inkSoft) : p.inkFaint)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(model.isInstalling || !(model.selectedDevice?.connected ?? false))
                     .help(model.t("install"))
                 }
 
-                if item.signedURL != nil {
-                    Button {
-                        model.beginRename(item)
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(p.inkFaint)
-                            .frame(width: 22, height: 22)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(model.isInstalling)
-                    .help(model.t("edit.name"))
-                }
-
-                if !itemLogs.isEmpty {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.15)) { logOpen.toggle() }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "terminal")
-                            Text(model.t("log"))
-                            Text(String(itemLogs.count))
-                                .font(.data(8))
-                                .foregroundStyle(p.inkFaint)
-                            Image(systemName: logOpen ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 7, weight: .bold))
+                if item.signedURL != nil || !itemLogs.isEmpty {
+                    Menu {
+                        if item.signedURL != nil {
+                            Button {
+                                model.beginRename(item)
+                            } label: {
+                                Label(model.t("edit.name"), systemImage: "pencil")
+                            }
                         }
-                        .font(.data(9))
-                        .foregroundStyle(p.inkSoft)
-                        .padding(.horizontal, 6)
-                        .frame(height: 22)
-                        .background(
-                            Capsule().fill(p.card)
-                                .overlay(Capsule().stroke(p.line, lineWidth: 1))
-                        )
+                        if !itemLogs.isEmpty {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.15)) { logOpen.toggle() }
+                            } label: {
+                                Label("\(model.t("log")) \(itemLogs.count)", systemImage: logOpen ? "chevron.up" : "terminal")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.body(11, weight: .semibold))
+                            .foregroundStyle(hovering ? p.ink : p.inkSoft)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .help(model.t("log"))
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .disabled(model.isInstalling)
                 }
-
                 if !model.isInstalling {
                     Button {
                         model.remove(item)
                     } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(p.inkFaint)
-                            .frame(width: 22, height: 22)
+                        Image(systemName: "trash")
+                            .font(.body(11, weight: .semibold))
+                            .foregroundStyle(hovering ? p.danger : p.inkFaint)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(model.t("remove"))
@@ -360,7 +351,7 @@ struct ManifestRow: View {
             if let message = item.message {
                 HStack(spacing: 6) {
                     Image(systemName: item.status == .failed ? "exclamationmark.triangle" : "arrow.triangle.branch")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.body(9.5, weight: .semibold))
                     Text(message)
                         .font(.body(10.5))
                         .lineLimit(2)
@@ -382,11 +373,23 @@ struct ManifestRow: View {
             if new == .failed { logOpen = true }
         }
         .padding(.horizontal, 2)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                guard !model.isInstalling else { return }
+                model.toggleSelection(item.id)
+            }
+        )
+        .onHover { hovering = $0 }
         .background(
-            (item.status == .running || item.status == .installing) ? p.signalSoft : (item.status == .failed ? p.danger.opacity(0.04) : Color.clear)
+            hovering
+                ? p.paperRaised
+                : ((item.status == .running || item.status == .installing)
+                    ? p.signalSoft
+                    : (item.status == .failed ? p.danger.opacity(0.04) : Color.clear))
         )
         .overlay(alignment: .bottom) {
-            Rectangle().fill(p.line.opacity(0.65)).frame(height: 1)
+            Rectangle().fill(p.line.opacity(0.55)).frame(height: 1)
         }
     }
 }
@@ -408,12 +411,12 @@ struct RenameItemSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(model.t("edit.name"))
-                    .font(.display(26))
+                    .font(.display(28))
                     .foregroundStyle(p.ink)
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.body(11, weight: .semibold))
                         .foregroundStyle(p.inkSoft)
                 }
                 .buttonStyle(.plain)
@@ -426,8 +429,8 @@ struct RenameItemSheet: View {
             TextField("", text: $name)
                 .textFieldStyle(.plain)
                 .font(.body(13))
-                .padding(11)
-                .background(RoundedRectangle(cornerRadius: 7).fill(p.paperRaised).overlay(RoundedRectangle(cornerRadius: 7).stroke(p.line)))
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 11).fill(p.paperRaised).overlay(RoundedRectangle(cornerRadius: 11).stroke(p.line)))
             HStack {
                 Spacer()
                 Button(model.t("cancel")) { dismiss() }
@@ -439,9 +442,9 @@ struct RenameItemSheet: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(.top, 22)
+            .padding(.top, 24)
         }
-        .padding(26)
+        .padding(24)
         .frame(width: 420)
         .background(p.paper)
     }
@@ -452,37 +455,48 @@ struct AddRow: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let p = Palette(scheme: scheme)
-        Button {
-            model.chooseFiles()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .semibold))
-                Text(model.t("addMore"))
-                    .font(.body(11.5, weight: .medium))
-                Spacer()
-                Button {
-                    model.showURLDownload = true
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "link")
-                        Text(model.t("url.import"))
-                    }
-                    .font(.body(10.5))
-                    .foregroundStyle(p.inkSoft)
+        HStack(spacing: 8) {
+            Button {
+                model.chooseFiles()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus")
+                        .font(.body(10.5, weight: .semibold))
+                    Text(model.t("addMore"))
+                        .font(.body(11.5, weight: .medium))
                 }
-                .buttonStyle(.plain)
-                .disabled(model.isInstalling)
-                Text(model.t("dropHint"))
-                    .font(.body(10.5))
-                    .foregroundStyle(p.inkFaint)
             }
-            .foregroundStyle(p.inkSoft)
-            .padding(.vertical, 13)
-            .padding(.horizontal, 4)
+            .buttonStyle(.plain)
+            .disabled(model.isInstalling)
+            Spacer()
+            Button {
+                model.showURLDownload = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "link")
+                    Text(model.t("url.import"))
+                }
+                .font(.body(10.5))
+                .foregroundStyle(p.inkSoft)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isInstalling)
+            Text(model.t("dropHint"))
+                .font(.body(10.5))
+                .foregroundStyle(p.inkFaint)
         }
-        .buttonStyle(.plain)
-        .disabled(model.isInstalling)
+        .foregroundStyle(p.inkSoft)
+        .padding(.vertical, 14)
+        .padding(.horizontal, 4)
+        .background(
+            Rectangle()
+                .fill(Color.clear)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !model.isInstalling else { return }
+                    model.chooseFiles()
+                }
+        )
     }
 }
 
@@ -498,10 +512,10 @@ private struct DropActionButtonStyle: ButtonStyle {
             .frame(width: 236, height: 24)
             .padding(.vertical, 10)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(primary ? p.signal : Color.clear)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .stroke(primary ? Color.clear : p.line, lineWidth: 1)
                     )
             )
@@ -519,12 +533,12 @@ struct DropZone: View {
         VStack(spacing: 16) {
             Spacer(minLength: 4)
             PackageGlyph()
-            VStack(spacing: 7) {
+            VStack(spacing: 8) {
                 Text(model.t("drop.title"))
-                    .font(.display(23))
+                    .font(.display(22))
                     .foregroundStyle(p.ink)
                 Text(model.t("drop.subtitle"))
-                    .font(.body(12))
+                    .font(.body(12.5))
                     .foregroundStyle(p.inkSoft)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
@@ -533,7 +547,7 @@ struct DropZone: View {
             Button {
                 model.chooseFiles()
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     Image(systemName: "folder")
                     Text(model.t("choose"))
                 }
@@ -542,7 +556,7 @@ struct DropZone: View {
             Button {
                 model.showURLDownload = true
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     Image(systemName: "link")
                     Text(model.t("url.import"))
                 }
@@ -551,24 +565,27 @@ struct DropZone: View {
             Text(model.t("drop.formats"))
                 .font(.data(9.5))
                 .foregroundStyle(p.inkFaint)
-                .padding(.top, 1)
+                .padding(.top, 2)
             Spacer(minLength: 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(model.isDropTargeted ? p.signalSoft : p.paperRaised)
+            Button(action: model.chooseFiles) {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(model.isDropTargeted ? p.signalSoft : p.paperRaised)
+                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(model.t("choose"))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(p.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(model.isDropTargeted ? p.signal : Color.clear, lineWidth: 1.5)
         )
-        .contentShape(Rectangle())
-        .onTapGesture(perform: model.chooseFiles)
         .animation(.easeOut(duration: 0.18), value: model.isDropTargeted)
     }
 }
@@ -578,10 +595,10 @@ struct PackageGlyph: View {
     var body: some View {
         let p = Palette(scheme: scheme)
         ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(p.paper)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(p.line, lineWidth: 1)
                 )
                 .frame(width: 56, height: 68)
@@ -589,8 +606,8 @@ struct PackageGlyph: View {
             VStack(spacing: 0) {
                 Rectangle().fill(p.signal).frame(width: 56, height: 10)
                 Spacer()
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 16, weight: .semibold))
+                Image(systemName: "arrow.down.to.line")
+                    .font(.body(16, weight: .semibold))
                     .foregroundStyle(p.ink)
                 Spacer()
             }
@@ -607,33 +624,34 @@ struct ErrorBanner: View {
     let text: String
     var body: some View {
         let p = Palette(scheme: scheme)
-        HStack(alignment: .top, spacing: 9) {
+        HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.body(11, weight: .semibold))
                 .foregroundStyle(p.danger)
-                .padding(.top, 1)
+                .padding(.top, 2)
             Text(text)
                 .font(.body(11.5))
-                .foregroundStyle(p.ink)
+                .foregroundStyle(p.danger)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button {
                 model.error = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(p.inkSoft)
+                    .font(.body(9.5, weight: .semibold))
+                    .foregroundStyle(p.danger.opacity(0.82))
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.vertical, 8)
+        .frame(minHeight: 36)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(p.signalSoft)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(p.danger.opacity(0.10))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(p.signal.opacity(0.4), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(p.danger.opacity(0.55), lineWidth: 1)
                 )
         )
     }
@@ -650,17 +668,17 @@ struct StampView: View {
 
     var body: some View {
         let p = Palette(scheme: scheme)
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             Circle().fill(color).frame(width: 5, height: 5)
             Text(label)
-                .font(.data(10, weight: .bold))
-                .tracking(0.6)
+                .font(.data(10.5, weight: .bold))
+                .tracking(0.5)
                 .foregroundStyle(color)
             Rectangle()
                 .fill(p.line)
                 .frame(width: 1, height: 11)
             Image(systemName: "lock.shield")
-                .font(.system(size: 9, weight: .medium))
+                .font(.body(9.5, weight: .medium))
             Text(note)
                 .font(.body(9.5))
         }
@@ -668,7 +686,7 @@ struct StampView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(
-            Capsule().fill(color.opacity(0.12))
+            Capsule().fill(color.opacity(0.1))
                 .overlay(Capsule().stroke(color.opacity(0.35), lineWidth: 1))
         )
         .fixedSize()
@@ -686,15 +704,15 @@ struct ConsolePanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Circle().fill(p.signal).frame(width: 6, height: 6)
                 Text(model.t("runLog"))
                     .font(.data(9.5, weight: .semibold))
-                    .tracking(0.6)
+                    .tracking(0.5)
                     .foregroundStyle(p.consoleText)
                 Text(model.t("lines", String(model.log.count)))
-                    .font(.data(9))
-                    .foregroundStyle(p.consoleText.opacity(0.45))
+                    .font(.data(9.5))
+                    .foregroundStyle(p.consoleText.opacity(0.55))
                 Spacer()
                 Button {
                     copyAll()
@@ -703,8 +721,8 @@ struct ConsolePanel: View {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         Text(model.t(copied ? "copied" : "copy"))
                     }
-                    .font(.data(9))
-                    .foregroundStyle(copied ? p.verified : p.consoleText.opacity(0.7))
+                    .font(.data(9.5))
+                    .foregroundStyle(copied ? p.verified : p.consoleText.opacity(0.82))
                     .frame(minHeight: 22)
                     .contentShape(Rectangle())
                 }
@@ -714,8 +732,8 @@ struct ConsolePanel: View {
                     model.log.removeAll()
                 } label: {
                     Text(model.t("clear"))
-                        .font(.data(9))
-                        .foregroundStyle(p.consoleText.opacity(0.65))
+                        .font(.data(9.5))
+                        .foregroundStyle(p.consoleText.opacity(0.55))
                         .frame(minHeight: 22)
                         .contentShape(Rectangle())
                 }
@@ -724,32 +742,32 @@ struct ConsolePanel: View {
                     model.showLog = false
                 } label: {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(p.consoleText.opacity(0.65))
+                        .font(.body(10.5, weight: .semibold))
+                        .foregroundStyle(p.consoleText.opacity(0.55))
                         .frame(width: 24, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.t("log.resize"))
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 7)
-            .padding(.bottom, 5)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
 
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(model.log) { entry in
                             Text(entry.text)
-                                .font(.data(10.1))
-                                .lineSpacing(1.4)
-                                .foregroundStyle(entry.isError ? Color(red: 0.95, green: 0.48, blue: 0.37) : p.consoleText)
+                                .font(.data(10.5))
+                                .lineSpacing(1.5)
+                                .foregroundStyle(entry.isError ? p.consoleTextDanger : p.consoleText)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id(entry.id)
                         }
                     }
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 20)
                     .padding(.bottom, 10)
                 }
                 .onChange(of: model.log.count) { _, _ in
@@ -765,7 +783,7 @@ struct ConsolePanel: View {
             Capsule()
                 .fill(p.consoleText.opacity(0.22))
                 .frame(width: 38, height: 3)
-                .padding(.top, 3)
+                .padding(.top, 4)
                 .frame(maxWidth: .infinity)
                 .frame(height: 14)
                 .contentShape(Rectangle())
@@ -803,29 +821,29 @@ struct URLImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                BrandMark()
+                AppLogoMark(size: 24)
                 Spacer()
                 Button {
                     if model.isDownloadingURL { model.cancelURLDownload() }
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.body(11, weight: .semibold))
                         .foregroundStyle(p.inkSoft)
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.bottom, 22)
+            .padding(.bottom, 24)
 
             Text(model.t("url.title"))
-                .font(.display(27))
+                .font(.display(28))
                 .foregroundStyle(p.ink)
             Text(model.t("url.desc"))
                 .font(.body(11.5))
                 .foregroundStyle(p.inkSoft)
                 .lineSpacing(2)
-                .padding(.top, 7)
-                .padding(.bottom, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
 
             TextField("https://example.com/app.ipa", text: $url)
                 .textFieldStyle(.plain)
@@ -833,10 +851,10 @@ struct URLImportSheet: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(p.paperRaised)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .stroke(p.line, lineWidth: 1)
                         )
                 )
@@ -844,7 +862,7 @@ struct URLImportSheet: View {
 
             if let error = model.urlDownloadError {
                 Text(error)
-                    .font(.body(11))
+                    .font(.body(11.5))
                     .foregroundStyle(p.danger)
                     .padding(.top, 8)
             }
@@ -858,8 +876,8 @@ struct URLImportSheet: View {
                             .lineLimit(1)
                         Spacer()
                         Text(model.urlDownloadTotal > 0 ? "\(Int(model.urlDownloadProgress * 100))%" : "…")
-                            .font(.data(10, weight: .semibold))
-                            .foregroundStyle(p.signal)
+                            .font(.data(10.5, weight: .semibold))
+                            .foregroundStyle(p.inkSoft)
                             .monospacedDigit()
                     }
                     if model.urlDownloadTotal > 0 {
@@ -889,9 +907,9 @@ struct URLImportSheet: View {
                 }
                 .padding(12)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(p.paperRaised)
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.line, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.line, lineWidth: 1))
                 )
                 .padding(.top, 12)
             }
@@ -905,10 +923,10 @@ struct URLImportSheet: View {
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.top, 22)
+                .padding(.top, 24)
             }
         }
-        .padding(28)
+        .padding(24)
         .frame(width: 520)
         .background(p.paper)
         .onDisappear {
@@ -937,28 +955,28 @@ struct PasswordSheet: View {
         let p = Palette(scheme: scheme)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                BrandMark()
+                AppLogoMark(size: 24)
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.body(11, weight: .semibold))
                         .foregroundStyle(p.inkSoft)
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.bottom, 22)
+            .padding(.bottom, 24)
 
             Text(model.t("unlock.title"))
-                .font(.display(29))
+                .font(.display(28))
                 .foregroundStyle(p.ink)
             Text(model.t("unlock.desc"))
                 .font(.body(11.5))
                 .foregroundStyle(p.inkSoft)
                 .lineSpacing(2)
-                .padding(.top, 7)
+                .padding(.top, 8)
                 .padding(.bottom, 20)
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(model.t("password.label"))
                     .font(.body(10.5, weight: .medium))
                     .foregroundStyle(p.inkSoft)
@@ -968,10 +986,10 @@ struct PasswordSheet: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .fill(p.paperRaised)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
                                     .stroke(p.line, lineWidth: 1)
                             )
                     )
@@ -980,7 +998,7 @@ struct PasswordSheet: View {
 
             if !error.isEmpty {
                 Text(error)
-                    .font(.body(11))
+                    .font(.body(11.5))
                     .foregroundStyle(p.danger)
                     .padding(.top, 8)
             }
@@ -992,9 +1010,9 @@ struct PasswordSheet: View {
                 Button(model.t(model.passwordPurpose == .signOnly ? "sign.only" : "install")) { submit() }
                     .buttonStyle(PrimaryButtonStyle())
             }
-            .padding(.top, 22)
+            .padding(.top, 24)
         }
-        .padding(28)
+        .padding(24)
         .frame(width: 440)
         .background(p.paper)
         .interactiveDismissDisabled(model.isInstalling)

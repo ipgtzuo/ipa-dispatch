@@ -1,29 +1,19 @@
 import SwiftUI
 
-private enum UCPalette {
-    static let bg = Color(red: 0.055, green: 0.062, blue: 0.075)
-    static let panel = Color(red: 0.086, green: 0.094, blue: 0.110)
-    static let panelHi = Color(red: 0.118, green: 0.128, blue: 0.148)
-    static let line = Color.white.opacity(0.07)
-    static let text = Color.white.opacity(0.92)
-    static let dim = Color.white.opacity(0.55)
-    static let faint = Color.white.opacity(0.35)
-    static let mint = Color(red: 0.36, green: 0.90, blue: 0.76)
-    static let amber = Color(red: 1.0, green: 0.71, blue: 0.33)
-    static let rose = Color(red: 1.0, green: 0.42, blue: 0.42)
-    static let violet = Color(red: 0.62, green: 0.60, blue: 1.0)
-    static let sky = Color(red: 0.42, green: 0.72, blue: 1.0)
-}
-
 struct UpdateCenterView: View {
     @ObservedObject var updates: UpdateCenterModel
     @ObservedObject var appModel: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var showAddSource = false
     @State private var selectedUpdateIDs: Set<UUID> = []
     @State private var query = ""
+    @State private var confirmAll = false
     @State private var onlyUpdates = false
     @State private var didAutoScan = false
+    @State private var logExpanded = false
+
+    private var p: Palette { Palette(scheme: scheme) }
 
     private var selectedUpdates: [AppUpdate] {
         updates.updates.filter { selectedUpdateIDs.contains($0.id) }
@@ -62,8 +52,7 @@ struct UpdateCenterView: View {
             mainPane
         }
         .frame(width: 1040, height: 680)
-        .preferredColorScheme(.dark)
-        .background(UCPalette.bg)
+        .background(p.paper)
         .task {
             guard !didAutoScan else { return }
             didAutoScan = true
@@ -72,7 +61,7 @@ struct UpdateCenterView: View {
                 ?? appModel.devices.first(where: { $0.connected })?.udid
                 ?? appModel.devices.first?.udid
             guard let id else {
-                updates.appendScanLog("自动扫描失败：没有可用设备")
+                updates.appendScanLog(appModel.t("updateCenter.autoScan.noDevice"))
                 return
             }
             await updates.scan(deviceID: id)
@@ -89,28 +78,28 @@ struct UpdateCenterView: View {
     private var header: some View {
         HStack(spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(LinearGradient(colors: [UCPalette.sky, UCPalette.violet],
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [p.statusInfo, p.statusNeutral],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 34, height: 34)
                 Image(systemName: "square.stack.3d.up.forward.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.body(16, weight: .semibold))
                     .foregroundStyle(.black.opacity(0.82))
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text("应用更新")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(UCPalette.text)
-                Text("匹配 · 检测 · 下载 · 安装")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(UCPalette.dim)
+                Text(appModel.t("updateCenter.title"))
+                    .font(.display(19))
+                    .foregroundStyle(p.ink)
+                Text(appModel.t("updateCenter.subtitle"))
+                    .font(.body(10.5))
+                    .foregroundStyle(p.inkSoft)
             }
             Spacer()
             Text("v1.0")
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(UCPalette.faint)
+                .font(.mono(10.5))
+                .foregroundStyle(p.inkFaint)
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
 
@@ -122,7 +111,7 @@ struct UpdateCenterView: View {
                 .padding(.bottom, 12)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
                     deviceSection
                     sourceSection
                     optionsSection
@@ -131,49 +120,49 @@ struct UpdateCenterView: View {
                 .padding(.vertical, 14)
             }
             Spacer(minLength: 8)
-            VStack(spacing: 7) {
+            VStack(spacing: 8) {
                 Button {
                     Task { await updates.scan(deviceID: appModel.selectedDevice?.udid) }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: updates.isScanning ? "stop.fill" : "arrow.triangle.2.circlepath")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(updates.isScanning ? "扫描中…" : "扫描手机并匹配")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.body(11, weight: .bold))
+                        Text(updates.isScanning ? appModel.t("updateCenter.scan.buttonScanning") : appModel.t("updateCenter.scan.action"))
+                            .font(.body(12.5, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(UCPalette.mint.opacity(0.22)))
-                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(UCPalette.mint.opacity(0.55), lineWidth: 1))
-                    .foregroundStyle(UCPalette.mint)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(p.verified.opacity(0.22)))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.verified.opacity(0.55), lineWidth: 1))
+                    .foregroundStyle(p.verified)
                 }
                 .buttonStyle(.plain)
                 .disabled(updates.isScanning || appModel.selectedDevice == nil)
                 HStack(spacing: 6) {
-                    Circle().fill(updates.isScanning ? UCPalette.amber : UCPalette.mint)
+                    Circle().fill(updates.isScanning ? p.statusWarning : p.verified)
                         .frame(width: 5, height: 5)
-                    Text(updates.isScanning ? "正在扫描…" : "\(updates.installedApps.count) 个已安装 App")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(UCPalette.faint)
+                    Text(updates.isScanning ? appModel.t("updateCenter.scan.statusScanning") : appModel.t("updateCenter.count.installedApps", String(updates.installedApps.count)))
+                        .font(.body(9.5))
+                        .foregroundStyle(p.inkFaint)
                     Spacer()
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .frame(width: 312)
-        .background(UCPalette.panel)
+        .frame(width: 292)
+        .background(p.card)
     }
 
     private var deviceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("设备", systemImage: "iphone.gen3")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+            Label(appModel.t("updateCenter.section.device"), systemImage: "iphone.gen3")
+                .font(.body(11, weight: .medium))
+                .foregroundStyle(p.inkSoft)
             if appModel.devices.isEmpty {
-                Text("未发现设备")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                Text(appModel.t("updateCenter.device.none"))
+                    .font(.body(11))
+                    .foregroundStyle(p.inkFaint)
             } else {
                 ForEach(appModel.devices) { device in
                     Button {
@@ -181,24 +170,24 @@ struct UpdateCenterView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Circle()
-                                .fill(device.connected ? Color.green : Color.secondary.opacity(0.35))
+                                .fill(device.connected ? p.verified : p.inkFaint)
                                 .frame(width: 6, height: 6)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(device.name)
-                                    .font(.system(size: 11.5, weight: .medium))
+                                    .font(.body(11.5, weight: .medium))
                                     .foregroundStyle(appModel.selectedDeviceID == device.udid ? .primary : .secondary)
                                     .lineLimit(1)
-                                Text(device.connected ? "已连接" : "未连接")
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(.tertiary)
+                                Text(device.connected ? appModel.deviceConnectionText(device) : appModel.t("updateCenter.device.disconnected"))
+                                    .font(.body(9.5))
+                                    .foregroundStyle(p.inkFaint)
                             }
                             Spacer()
                         }
-                        .padding(.horizontal, 9)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(appModel.selectedDeviceID == device.udid ? Color.primary.opacity(0.07) : Color.clear)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(appModel.selectedDeviceID == device.udid ? p.signalSoft : Color.clear)
                         )
                     }
                     .buttonStyle(.plain)
@@ -210,26 +199,26 @@ struct UpdateCenterView: View {
     private var sourceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Label("来源", systemImage: "link")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                Label(appModel.t("updateCenter.section.sources"), systemImage: "link")
+                    .font(.body(11, weight: .medium))
+                    .foregroundStyle(p.inkSoft)
                 Spacer()
                 Button { showAddSource = true } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "plus").font(.system(size: 9, weight: .bold))
-                        Text("添加").font(.system(size: 10.5, weight: .medium))
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus").font(.body(9.5, weight: .bold))
+                        Text(appModel.t("updateCenter.add")).font(.body(10.5, weight: .medium))
                     }
                     .foregroundStyle(.orange)
                 }
                 .buttonStyle(.plain)
             }
-            Text("\(updates.sources.count) 个来源 · 内置源 + GitHub")
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+            Text(appModel.t("updateCenter.count.sources", String(updates.sources.count)))
+                .font(.body(10.5))
+                .foregroundStyle(p.inkFaint)
             if updates.sources.isEmpty {
-                Text("还没有更新源，点「添加」或右下角「添加来源」。")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                Text(appModel.t("updateCenter.sources.empty"))
+                    .font(.body(10.5))
+                    .foregroundStyle(p.inkFaint)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(updates.sources) { source in
@@ -241,111 +230,123 @@ struct UpdateCenterView: View {
 
     private var optionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("选项", systemImage: "slider.horizontal.3")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-            Toggle("只看可更新", isOn: $onlyUpdates)
+            Label(appModel.t("updateCenter.section.options"), systemImage: "slider.horizontal.3")
+                .font(.body(11, weight: .medium))
+                .foregroundStyle(p.inkSoft)
+            Toggle(appModel.t("updateCenter.options.onlyUpdates"), isOn: $onlyUpdates)
                 .toggleStyle(.switch)
-                .font(.system(size: 11))
+                .font(.body(11))
         }
     }
 
     private func sourceRow(_ source: AppUpdateSource) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             Image(systemName: source.kind == .gitHub ? "chevron.left.forwardslash.chevron.right" : "shippingbox")
-                .font(.system(size: 9, weight: .medium))
+                .font(.body(9.5, weight: .medium))
                 .foregroundStyle(source.kind == .gitHub ? .orange : .secondary)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 1) {
                 Text(source.name)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.body(10.5, weight: .medium))
                     .lineLimit(1)
                 Text(source.subtitle)
-                    .font(.system(size: 8.5))
-                    .foregroundStyle(.secondary)
+                    .font(.body(8.5))
+                    .foregroundStyle(p.inkSoft)
                     .lineLimit(1)
             }
             Spacer(minLength: 2)
             Button(role: .destructive) {
                 updates.removeSource(source)
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                Image(systemName: "trash")
+                    .font(.body(8.5, weight: .semibold))
+                    .foregroundStyle(p.inkSoft)
             }
             .buttonStyle(.plain)
-            .help("移除来源")
+            .help(appModel.t("updateCenter.source.remove"))
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(p.paperRaised))
     }
 
     private var mainPane: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("应用更新")
-                        .font(.system(size: 18, weight: .semibold))
-                    Text(appModel.selectedDevice.map { "\($0.name) · \($0.udid)" } ?? "未选择设备")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                    Text(appModel.t("updateCenter.section.apply"))
+                        .font(.display(22))
+                    Text(appModel.selectedDevice.map { "\($0.name) · \($0.udid)" } ?? appModel.t("updateCenter.device.noneSelected"))
+                        .font(.body(10.5))
+                        .foregroundStyle(p.inkSoft)
                         .lineLimit(1)
                 }
                 Spacer()
-                Text("\(updates.installedApps.count) 应用")
-                    .font(.system(size: 10))
-                    .foregroundStyle(UCPalette.faint)
-                Text("\(updateCount) 可更新")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(updateCount > 0 ? UCPalette.amber : UCPalette.dim)
+                Text(appModel.t("updateCenter.count.apps", String(updates.installedApps.count)))
+                    .font(.body(10.5))
+                    .foregroundStyle(p.inkFaint)
+                Text(appModel.t("updateCenter.count.updates", String(updateCount)))
+                    .font(.body(10.5, weight: .medium))
+                    .foregroundStyle(updateCount > 0 ? p.statusWarning : p.inkSoft)
                 Button {
-                    selectedUpdateIDs = Set(updates.updates.map(\.id))
-                    updates.upgrade(updates.updates, installAfter: true)
+                    confirmAll = true
                 } label: {
-                    Text("全部更新")
-                        .font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(UCPalette.amber.opacity(0.18)))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(UCPalette.amber.opacity(0.45), lineWidth: 1))
-                        .foregroundStyle(UCPalette.amber)
+                    Text("\(appModel.t("updateCenter.updateAll")) (\(updateCount))")
+                        .font(.body(11, weight: .semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 11).fill(p.statusWarning.opacity(0.16)))
+                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(p.statusWarning.opacity(0.55), lineWidth: 1))
+                        .foregroundStyle(p.statusWarning)
                 }
                 .buttonStyle(.plain)
                 .disabled(updates.isBatchUpdating || updateCount == 0 || !installable)
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .padding(.vertical, 12)
+            .sheet(isPresented: $confirmAll) {
+                UpdateAllConfirmSheet(
+                    count: updateCount,
+                    lines: updates.updates.map { "\($0.app.name)  \($0.versionLine)" },
+                    onCancel: { confirmAll = false },
+                    onConfirm: {
+                        confirmAll = false
+                        selectedUpdateIDs = Set(updates.updates.map(\.id))
+                        updates.upgrade(updates.updates, installAfter: true)
+                    },
+                    t: { appModel.t($0) }
+                )
+            }
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                TextField("搜索 App、Bundle ID", text: $query)
+                    .font(.body(10.5, weight: .medium))
+                    .foregroundStyle(p.inkSoft)
+                TextField(appModel.t("updateCenter.search.placeholder"), text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 11))
+                    .font(.body(11))
                 if !query.isEmpty {
                     Button { query = "" } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
+                            .font(.body(10.5))
+                            .foregroundStyle(p.inkFaint)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 10)
             .frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(p.paperDeep))
             .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.vertical, 10)
 
             Divider()
 
             if updates.isScanning {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("正在读取设备 App 并检查更新…")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    Text(appModel.t("updateCenter.loading.apps"))
+                        .font(.body(11))
+                        .foregroundStyle(p.inkSoft)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if updates.installedApps.isEmpty {
@@ -353,11 +354,11 @@ struct UpdateCenterView: View {
             } else if filteredApps.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 22, weight: .light))
-                        .foregroundStyle(.tertiary)
-                    Text("没有匹配的 App")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .font(.body(22, weight: .light))
+                        .foregroundStyle(p.inkFaint)
+                    Text(appModel.t("updateCenter.apps.noMatch"))
+                        .font(.body(11))
+                        .foregroundStyle(p.inkSoft)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -365,15 +366,15 @@ struct UpdateCenterView: View {
                     LazyVStack(spacing: 6) {
                         if let message = updates.message {
                             Text(message)
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
+                                .font(.body(10.5))
+                                .foregroundStyle(p.inkSoft)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 14)
                         }
                         if updates.sources.isEmpty {
-                            Text("已读取 \(updates.installedApps.count) 个 App。添加来源后可检查更新；当前只显示已安装 App。")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
+                            Text(appModel.t("updateCenter.status.scanHint", String(updates.installedApps.count)))
+                                .font(.body(10.5))
+                                .foregroundStyle(p.inkSoft)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 14)
                         }
@@ -400,7 +401,7 @@ struct UpdateCenterView: View {
 
             if let error = updates.downloadError {
                 Text(error)
-                    .font(.system(size: 10))
+                    .font(.body(10.5))
                     .foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
@@ -419,28 +420,40 @@ struct UpdateCenterView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "terminal")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text("日志")
-                    .font(.system(size: 10, weight: .semibold))
-                Text("\(updates.scanLog.count) 行")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                    .font(.body(9.5, weight: .semibold))
+                    .foregroundStyle(p.inkSoft)
+                Text(appModel.t("updateCenter.section.log"))
+                    .font(.body(10.5, weight: .semibold))
+                Text(appModel.t("updateCenter.count.logLines", String(updates.scanLog.count)))
+                    .font(.body(9.5))
+                    .foregroundStyle(p.inkFaint)
                 Spacer()
-                Button("清空") { updates.clearScanLog() }
+                Button(appModel.t("updateCenter.log.clear")) { updates.clearScanLog() }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 9))
+                    .font(.body(9.5))
                     .disabled(updates.scanLog.isEmpty)
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) { logExpanded.toggle() }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.body(9.5, weight: .semibold))
+                        .rotationEffect(.degrees(logExpanded ? 0 : -90))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(appModel.t("updateCenter.log.toggle"))
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 5)
+            .padding(.vertical, 6)
+            if logExpanded {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(updates.scanLog.enumerated()), id: \.offset) { _, line in
                             Text(line)
-                                .font(.system(size: 9.5, design: .monospaced))
-                                .foregroundStyle(line.contains("失败") ? Color.red.opacity(0.85) : Color.secondary)
+                                .font(.mono(9.5))
+                                .foregroundStyle(line.contains(appModel.t("updateCenter.log.failedMarker")) ? p.consoleTextDanger : p.consoleText)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -453,29 +466,31 @@ struct UpdateCenterView: View {
                     withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(last, anchor: .bottom) }
                 }
             }
+            .frame(height: 68)
+            }
         }
-        .frame(height: 92)
-        .background(Color.black.opacity(0.18))
+        .frame(height: logExpanded ? 92 : 26)
+        .background(p.console)
     }
 
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "shippingbox")
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text(updates.message ?? "扫描设备后，这里会列出已安装的 App。")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .font(.body(28, weight: .light))
+                .foregroundStyle(p.inkFaint)
+            Text(updates.message ?? appModel.t("updateCenter.apps.empty"))
+                .font(.body(12.5))
+                .foregroundStyle(p.inkSoft)
                 .multilineTextAlignment(.center)
             if updates.sources.isEmpty {
-                Text("第 1 步：添加 AltStore 源或 GitHub 仓库\n第 2 步：扫描设备")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                Text(appModel.t("updateCenter.guide.steps"))
+                    .font(.body(10.5))
+                    .foregroundStyle(p.inkFaint)
                     .multilineTextAlignment(.center)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(30)
+        .padding(32)
     }
 
     private var footer: some View {
@@ -483,53 +498,56 @@ struct UpdateCenterView: View {
             if updates.isBatchUpdating {
                 ProgressView().controlSize(.small)
                 Text(updates.batchStatus)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .font(.body(10.5))
+                    .foregroundStyle(p.inkSoft)
                     .lineLimit(1)
-                Button("取消") { updates.cancelBatch() }
+                Button(appModel.t("updateCenter.cancel")) { updates.cancelBatch() }
                     .buttonStyle(.borderless)
             } else {
-                Button(allSelected ? "取消全选" : "全选") {
+                Button(allSelected ? appModel.t("updateCenter.select.none") : appModel.t("updateCenter.select.all")) {
                     if allSelected { selectedUpdateIDs.removeAll() }
                     else { selectedUpdateIDs = Set(updates.updates.map(\.id)) }
                 }
                 .buttonStyle(.borderless)
                 .disabled(updates.updates.isEmpty)
-                Text("已选 \(selectedUpdateIDs.count) / \(updates.updates.count)")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                Text(appModel.t("updateCenter.count.selected", String(selectedUpdateIDs.count), String(updates.updates.count)))
+                    .font(.body(10.5))
+                    .foregroundStyle(p.inkSoft)
             }
 
             Spacer()
 
-            Button("关闭") { dismiss() }
+            Button(appModel.t("updateCenter.close")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Button {
                 showAddSource = true
             } label: {
-                Label("添加来源", systemImage: "plus")
+                Label(appModel.t("updateCenter.source.add"), systemImage: "plus")
             }
             Button {
                 Task { await updates.scan(deviceID: appModel.selectedDevice?.udid) }
             } label: {
-                Label("扫描设备", systemImage: "magnifyingglass")
+                Label(appModel.t("updateCenter.scan"), systemImage: "magnifyingglass")
             }
             .disabled(updates.isScanning || appModel.selectedDevice == nil)
-            Button(updates.isBatchUpdating ? "取消升级" : "升级选中 (\(selectedUpdateIDs.count))") {
+            Button(updates.isBatchUpdating ? appModel.t("updateCenter.batch.cancel") : appModel.t("updateCenter.batch.updateSelected", String(selectedUpdateIDs.count))) {
                 if updates.isBatchUpdating { updates.cancelBatch() }
                 else { updates.upgrade(selectedUpdates, installAfter: true) }
             }
             .buttonStyle(.borderedProminent)
+            .tint(p.accentSolid)      // accent.solid：系统强调色是第二套橙的来源，这里收口
             .disabled(!updates.isBatchUpdating && (selectedUpdates.isEmpty || !installable))
-            .help(installable ? "依次下载并安装选中的更新" : "需要已连接设备与有效证书")
+            .help(installable ? appModel.t("updateCenter.batch.help") : appModel.t("updateCenter.needsDeviceAndCert"))
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .padding(.vertical, 12)
     }
 }
 
 private struct InstalledAppUpdateRow: View {
     let app: InstalledApp
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
     let update: AppUpdate?
     @ObservedObject var updates: UpdateCenterModel
     @ObservedObject var appModel: AppModel
@@ -543,8 +561,8 @@ private struct InstalledAppUpdateRow: View {
     private var tint: Color { update == nil ? .secondary : .orange }
 
     private var badge: String {
-        if update != nil { return "可更新" }
-        return updates.sources.isEmpty ? "未配置" : "已最新"
+        if update != nil { return appModel.t("updateCenter.status.available") }
+        return updates.sources.isEmpty ? appModel.t("updateCenter.status.unconfigured") : appModel.t("updateCenter.status.upToDate")
     }
 
     var body: some View {
@@ -553,30 +571,30 @@ private struct InstalledAppUpdateRow: View {
                 selected.toggle()
             } label: {
                 Image(systemName: update == nil ? "minus" : (selected ? "checkmark.square.fill" : "square"))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(update == nil ? Color.secondary.opacity(0.35) : (selected ? Color.accentColor : Color.secondary))
+                    .font(.body(13, weight: .medium))
+                    .foregroundStyle(update == nil ? p.inkFaint : (selected ? p.signal : p.inkSoft))
             }
             .buttonStyle(.borderless)
             .disabled(update == nil || updates.isBatchUpdating)
             .frame(width: 16)
 
             ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(LinearGradient(colors: [tint.opacity(0.30), tint.opacity(0.12)],
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [tint.opacity(0.35), tint.opacity(0.10)],
                                          startPoint: .top, endPoint: .bottom))
                     .frame(width: 30, height: 30)
                 Text(String(app.name.prefix(1)))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.body(13, weight: .semibold))
                     .foregroundStyle(tint)
             }
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.name)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.body(12.5, weight: .medium))
                     .lineLimit(1)
                 Text(app.bundleID)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .font(.mono(10.5))
+                    .foregroundStyle(p.inkSoft)
                     .lineLimit(1)
             }
 
@@ -585,25 +603,25 @@ private struct InstalledAppUpdateRow: View {
             VStack(alignment: .trailing, spacing: 1) {
                 if let update {
                     Text("\(app.version) → \(update.latestVersion)")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(.mono(10.5))
                         .foregroundStyle(.orange)
                 } else {
                     Text(app.version)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .font(.mono(10.5))
+                        .foregroundStyle(p.inkSoft)
                 }
-                Text(update?.sourceName ?? "未配置来源")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
+                Text(update?.sourceName ?? appModel.t("updateCenter.source.none"))
+                    .font(.body(9.5))
+                    .foregroundStyle(p.inkSoft)
                     .lineLimit(1)
             }
             .frame(width: 180, alignment: .trailing)
 
             Text(badge)
-                .font(.system(size: 10, weight: .medium))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 5).fill(tint.opacity(0.16)))
+                .font(.body(10.5, weight: .medium))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 11).fill(tint.opacity(0.16)))
                 .foregroundStyle(tint)
                 .frame(width: 66)
 
@@ -612,35 +630,35 @@ private struct InstalledAppUpdateRow: View {
                     ProgressView(value: updates.downloadProgress)
                         .frame(width: 66)
                     Text("\(Int(updates.downloadProgress * 100))%")
-                        .font(.system(size: 8, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .font(.mono(8.5))
+                        .foregroundStyle(p.inkSoft)
                 }
                 .frame(width: 66)
             } else if let update {
-                Button("更新") {
+                Button(appModel.t("updateCenter.update")) {
                     updates.download(update, installAfter: true)
                 }
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.body(10.5, weight: .semibold))
                 .frame(width: 66)
                 .disabled(!installable || update.downloadURL == nil || updates.isBatchUpdating)
-                .help(installable ? "下载并安装此更新" : "需要已连接设备与有效证书")
+                .help(installable ? appModel.t("updateCenter.update.help") : appModel.t("updateCenter.needsDeviceAndCert"))
             } else {
-                Button("搜索") { showGitHubSearch = true }
-                    .font(.system(size: 10.5, weight: .semibold))
+                Button(appModel.t("updateCenter.search")) { showGitHubSearch = true }
+                    .font(.body(10.5, weight: .semibold))
                     .frame(width: 66)
                     .disabled(updates.isBatchUpdating)
-                    .help("在 GitHub 搜索此 App 的 IPA")
+                    .help(appModel.t("updateCenter.search.githubHelp"))
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(update == nil ? Color.primary.opacity(0.035) : Color.orange.opacity(0.05))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(update == nil ? p.paperRaised : p.statusWarningSoft)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(update == nil ? Color.primary.opacity(0.08) : Color.orange.opacity(0.22), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(update == nil ? p.line : p.statusWarning.opacity(0.55), lineWidth: 1)
         )
         .sheet(isPresented: $showGitHubSearch) {
             GitHubMatchSheet(app: app, updates: updates, appModel: appModel)
@@ -650,6 +668,8 @@ private struct InstalledAppUpdateRow: View {
 
 private struct UpdateRow: View {
     let update: AppUpdate
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
     @ObservedObject var updates: UpdateCenterModel
     @ObservedObject var appModel: AppModel
     @Binding var selected: Bool
@@ -669,36 +689,36 @@ private struct UpdateRow: View {
                 selected.toggle()
             } label: {
                 Image(systemName: selected ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    .font(.body(13, weight: .medium))
+                    .foregroundStyle(selected ? p.signal : p.inkSoft)
             }
             .buttonStyle(.borderless)
             .disabled(updates.isBatchUpdating)
-            RoundedRectangle(cornerRadius: 7)
-                .fill(Color.orange.opacity(0.16))
+            RoundedRectangle(cornerRadius: 11)
+                .fill(p.statusWarningSoft)
                 .frame(width: 36, height: 36)
-                .overlay(Text(String(update.app.name.prefix(1))).font(.system(size: 15, weight: .bold)))
-            VStack(alignment: .leading, spacing: 3) {
+                .overlay(Text(String(update.app.name.prefix(1))).font(.body(14, weight: .bold)))
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(update.app.name).font(.system(size: 13, weight: .semibold))
-                    Text(update.sourceKind == .gitHub ? "GitHub" : "三方源")
-                        .font(.system(size: 8.5, weight: .medium))
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                    Text(update.app.name).font(.body(13, weight: .semibold))
+                    Text(update.sourceKind == .gitHub ? "GitHub" : appModel.t("updateCenter.source.thirdParty"))
+                        .font(.body(8.5, weight: .medium))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(p.paperDeep, in: Capsule())
                 }
                 Text(update.app.bundleID)
-                    .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .font(.mono(9.5))
+                    .foregroundStyle(p.inkSoft)
                     .lineLimit(1)
-                HStack(spacing: 5) {
-                    Text(update.app.version).foregroundStyle(.secondary)
-                    Image(systemName: "arrow.right").font(.system(size: 8)).foregroundStyle(.tertiary)
-                    Text(update.latestVersion).foregroundStyle(.green)
-                    if let size = update.sizeLabel { Text("· \(size)").foregroundStyle(.secondary) }
+                HStack(spacing: 6) {
+                    Text(update.app.version).foregroundStyle(p.inkSoft)
+                    Image(systemName: "arrow.right").font(.body(8.5)).foregroundStyle(p.inkFaint)
+                    Text(update.latestVersion).foregroundStyle(p.verified)
+                    if let size = update.sizeLabel { Text("· \(size)").foregroundStyle(p.inkSoft) }
                 }
-                .font(.system(size: 10.5))
+                .font(.body(10.5))
                 if let notes = update.notes, !notes.isEmpty {
-                    Text(notes).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(notes).font(.body(9.5)).foregroundStyle(p.inkSoft).lineLimit(2)
                 }
             }
             Spacer(minLength: 8)
@@ -708,30 +728,32 @@ private struct UpdateRow: View {
                         .frame(width: 110)
                     HStack(spacing: 6) {
                         Text("\(Int(updates.downloadProgress * 100))%")
-                            .font(.system(size: 9, design: .monospaced))
-                        Button("取消") { updates.cancelDownload() }
-                            .font(.system(size: 9))
+                            .font(.mono(9.5))
+                        Button(appModel.t("updateCenter.cancel")) { updates.cancelDownload() }
+                            .font(.body(9.5))
                             .buttonStyle(.borderless)
                     }
                 }
             } else {
-                VStack(alignment: .trailing, spacing: 5) {
-                    Button("下载并安装") { updates.download(update, installAfter: true) }
+                VStack(alignment: .trailing, spacing: 6) {
+                    Button(appModel.t("updateCenter.download.install")) { updates.download(update, installAfter: true) }
                         .disabled(!installable || update.downloadURL == nil)
-                        .help(installable ? "下载后加入清单并安装" : "需要已连接设备与有效证书")
-                    Button("仅下载") { updates.download(update, installAfter: false) }
+                        .help(installable ? appModel.t("updateCenter.download.installHelp") : appModel.t("updateCenter.needsDeviceAndCert"))
+                    Button(appModel.t("updateCenter.download.only")) { updates.download(update, installAfter: false) }
                         .buttonStyle(.borderless)
-                        .font(.system(size: 10))
+                        .font(.body(10.5))
                         .disabled(update.downloadURL == nil)
                 }
             }
         }
         .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
 private struct GitHubMatchSheet: View {
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
     let app: InstalledApp
     @ObservedObject var updates: UpdateCenterModel
     @ObservedObject var appModel: AppModel
@@ -757,9 +779,9 @@ private struct GitHubMatchSheet: View {
                 Image(systemName: "chevron.left.forwardslash.chevron.right")
                     .foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("GitHub 搜索").font(.system(size: 17, weight: .semibold))
+                    Text(appModel.t("updateCenter.github.title")).font(.display(22))
                     Text(app.name + " · " + app.bundleID)
-                        .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.body(10.5)).foregroundStyle(p.inkSoft).lineLimit(1)
                 }
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -768,92 +790,93 @@ private struct GitHubMatchSheet: View {
             .padding(16)
 
             HStack(spacing: 8) {
-                TextField("搜索 GitHub 仓库", text: $query)
+                TextField(appModel.t("updateCenter.github.placeholder"), text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { Task { await search(page: 1) } }
-                Button("搜索") { Task { await search(page: 1) } }
+                Button(appModel.t("updateCenter.search")) { Task { await search(page: 1) } }
                     .disabled(isSearching)
-                Button("手动添加") { dismiss() }
+                Button(appModel.t("updateCenter.source.manual")) { dismiss() }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .font(.body(10.5))
+                    .foregroundStyle(p.inkSoft)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
 
             if isSearching {
-                ProgressView("正在搜索 GitHub…")
+                ProgressView(appModel.t("updateCenter.github.searching"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let error {
                 VStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
-                    Text(error).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(error).font(.body(11)).foregroundStyle(p.inkSoft)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(30)
+                .padding(32)
             } else if results.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 24, weight: .light))
-                        .foregroundStyle(.secondary)
-                    Text(searched ? "没有找到匹配的仓库" : "输入关键词搜索 GitHub 仓库")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text("找不到时可直接关闭，使用「添加来源」手动填写 owner/repo")
-                        .font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                        .font(.body(22, weight: .light))
+                        .foregroundStyle(p.inkSoft)
+                    Text(searched ? appModel.t("updateCenter.github.noResults") : appModel.t("updateCenter.github.hint"))
+                        .font(.body(11)).foregroundStyle(p.inkSoft)
+                    Text(appModel.t("updateCenter.github.hintManual"))
+                        .font(.body(9.5)).foregroundStyle(p.inkFaint)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 7) {
+                    LazyVStack(spacing: 8) {
                         ForEach(results) { hit in
                             HStack(alignment: .top, spacing: 10) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 5) {
-                                        Text(hit.fullName).font(.system(size: 12, weight: .semibold))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Text(hit.fullName).font(.body(12.5, weight: .semibold))
                                         if isRecommended(hit) {
-                                            Text("推荐")
-                                                .font(.system(size: 8, weight: .medium))
-                                                .padding(.horizontal, 5).padding(.vertical, 2)
-                                                .background(Color.green.opacity(0.15), in: Capsule())
-                                                .foregroundStyle(.green)
+                                            Text(appModel.t("updateCenter.github.recommended"))
+                                                .font(.body(8.5, weight: .medium))
+                                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                                .background(p.verifiedSoft, in: Capsule())
+                                                .foregroundStyle(p.verified)
                                         }
                                     }
                                     if let desc = hit.description, !desc.isEmpty {
-                                        Text(desc).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(2)
+                                        Text(desc).font(.body(9.5)).foregroundStyle(p.inkSoft).lineLimit(2)
                                     }
                                     HStack(spacing: 8) {
                                         Label("\(hit.stars)", systemImage: "star")
                                         Text(hit.updatedAt.prefix(10))
                                     }
-                                    .font(.system(size: 9)).foregroundStyle(.tertiary)
+                                    .font(.body(9.5)).foregroundStyle(p.inkFaint)
                                 }
                                 Spacer()
-                                Button("使用") {
+                                Button(appModel.t("updateCenter.github.use")) {
                                     use(hit)
                                 }
                                 .buttonStyle(.borderedProminent)
+                                .tint(p.accentSolid)   // accent.solid
                                 .controlSize(.small)
                             }
                             .padding(10)
-                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
                         }
                     }
                     .padding(14)
                 }
                 HStack(spacing: 10) {
-                    Button("上一页") { Task { await search(page: max(1, page - 1)) } }
+                    Button(appModel.t("updateCenter.page.prev")) { Task { await search(page: max(1, page - 1)) } }
                         .disabled(page <= 1 || isSearching)
-                    Text("第 \(page) 页").font(.system(size: 10)).foregroundStyle(.secondary)
-                    Button("下一页") { Task { await search(page: page + 1) } }
+                    Text(appModel.t("updateCenter.github.page", String(page))).font(.body(10.5)).foregroundStyle(p.inkSoft)
+                    Button(appModel.t("updateCenter.page.next")) { Task { await search(page: page + 1) } }
                         .disabled(results.count < 10 || isSearching)
                     Spacer()
-                    Text("找不到？关闭后手动添加")
-                        .font(.system(size: 9)).foregroundStyle(.tertiary)
+                    Text(appModel.t("updateCenter.github.closeHint"))
+                        .font(.body(9.5)).foregroundStyle(p.inkFaint)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 9)
+                .padding(.vertical, 10)
             }
         }
         .frame(width: 760, height: 600)
@@ -884,7 +907,7 @@ private struct GitHubMatchSheet: View {
             page = newPage
             searched = true
         } catch {
-            self.error = "搜索失败：" + error.localizedDescription
+            self.error = appModel.t("updateCenter.github.searchFailed") + error.localizedDescription
         }
     }
 }
@@ -893,6 +916,8 @@ private struct AddUpdateSourceView: View {
     @ObservedObject var updates: UpdateCenterModel
     @ObservedObject var appModel: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
     @State private var kind = AppUpdateSource.Kind.altStore
     @State private var url = ""
     @State private var repo = ""
@@ -903,33 +928,34 @@ private struct AddUpdateSourceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("添加更新源").font(.system(size: 18, weight: .semibold))
+                Text(appModel.t("updateCenter.source.addTitle")).font(.display(22))
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
             }
-            Picker("来源类型", selection: $kind) {
-                Text("三方源（AltStore JSON）").tag(AppUpdateSource.Kind.altStore)
-                Text("GitHub 仓库").tag(AppUpdateSource.Kind.gitHub)
+            Picker(appModel.t("updateCenter.source.kind"), selection: $kind) {
+                Text(appModel.t("updateCenter.source.kind.altStore")).tag(AppUpdateSource.Kind.altStore)
+                Text(appModel.t("updateCenter.source.kind.github")).tag(AppUpdateSource.Kind.gitHub)
             }
             .pickerStyle(.segmented)
+            .tint(p.accentSolid)
 
             if kind == .altStore {
-                Text("粘贴 AltStore 兼容的 source.json 地址。")
-                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Text(appModel.t("updateCenter.source.altStoreHint"))
+                    .font(.body(10.5)).foregroundStyle(p.inkSoft)
                 TextField("https://example.com/apps.json", text: $url)
                     .textFieldStyle(.roundedBorder)
             } else {
-                Text("GitHub Releases 中需要有 .ipa 资产；选择它对应的已安装 App。")
-                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Text(appModel.t("updateCenter.source.githubHint"))
+                    .font(.body(10.5)).foregroundStyle(p.inkSoft)
                 TextField("owner/repo", text: $repo)
                     .textFieldStyle(.roundedBorder)
                 if updates.installedApps.isEmpty {
-                    TextField("Bundle ID（可先扫描设备）", text: $bundleID)
+                    TextField(appModel.t("updateCenter.source.bundleID"), text: $bundleID)
                         .textFieldStyle(.roundedBorder)
                 } else {
-                    Picker("关联 App", selection: $bundleID) {
-                        Text("请选择").tag("")
+                    Picker(appModel.t("updateCenter.source.linkedApp"), selection: $bundleID) {
+                        Text(appModel.t("updateCenter.select.prompt")).tag("")
                         ForEach(updates.installedApps) { app in
                             Text("\(app.name) · \(app.bundleID)").tag(app.bundleID)
                         }
@@ -941,13 +967,13 @@ private struct AddUpdateSourceView: View {
             }
 
             if let message = updates.message {
-                Text(message).font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(message).font(.body(10.5)).foregroundStyle(p.inkSoft)
             }
             Spacer()
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }
-                Button(isAdding ? "添加中…" : "添加") { add() }
+                Button(appModel.t("updateCenter.cancel")) { dismiss() }
+                Button(isAdding ? appModel.t("updateCenter.add.busy") : appModel.t("updateCenter.add")) { add() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(isAdding || (kind == .altStore ? url.isEmpty : (repo.isEmpty || bundleID.isEmpty)))
             }
@@ -962,11 +988,70 @@ private struct AddUpdateSourceView: View {
             Task {
                 await updates.addAltStoreSource(url)
                 isAdding = false
-                if updates.message?.hasPrefix("已添加") == true { dismiss() }
+                if updates.message?.hasPrefix(appModel.t("updateCenter.message.addedPrefix")) == true { dismiss() }
             }
         } else {
             updates.addGitHubSource(repo: repo, bundleID: bundleID, appName: appName)
             dismiss()
         }
+    }
+}
+
+/// Confirmation panel for "update all": show the list before touching N apps at once.
+private struct UpdateAllConfirmSheet: View {
+    @Environment(\.colorScheme) private var scheme
+    let count: Int
+    let lines: [String]
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+    let t: (String) -> String
+
+    private var p: Palette { Palette(scheme: scheme) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("\(count)")
+                .font(.display(22))
+                .foregroundStyle(p.ink)
+            Text(t("updateCenter.confirm.body"))
+                .font(.body(11.5))
+                .foregroundStyle(p.inkSoft)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(lines.prefix(40).enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.data(9.5))
+                            .foregroundStyle(p.ink)
+                            .frame(height: 22, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .frame(maxHeight: 220)
+
+            HStack(spacing: 8) {
+                Spacer()
+                Button(action: onCancel) {
+                    Text(t("updateCenter.confirm.cancel"))
+                        .font(.body(12.5, weight: .medium))
+                        .frame(width: 88, height: 32)
+                }
+                .buttonStyle(.plain)
+                Button(action: onConfirm) {
+                    Text(t("updateCenter.confirm.confirm"))
+                        .font(.body(12.5, weight: .semibold))
+                        .frame(width: 88, height: 32)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(p.signal))
+                        .foregroundStyle(p.chalkOnSignal)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 14)
+        }
+        .padding(20)
+        .frame(width: 420)
     }
 }

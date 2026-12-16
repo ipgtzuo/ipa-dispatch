@@ -24,7 +24,8 @@ enum DeviceStore {
                          name: $0.name,
                          state: $0.state,
                          connected: $0.connected,
-                         lastSeen: Date())
+                         lastSeen: Date(),
+                         transport: $0.transport)
         }
 
         var map = Dictionary(uniqueKeysWithValues: previous.map { ($0.udid, $0) })

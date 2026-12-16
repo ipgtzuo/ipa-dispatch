@@ -67,6 +67,28 @@ struct DeviceStateTests {
         expect("在线设备 state", modernRows?.last?.state ?? "", "available (paired)")
         expect("在线设备 connected", modernRows?.last?.connected ?? false, true)
 
+        print("parseJSON — Wi-Fi（localNetwork）也算可安装")
+        let wifi: [String: Any] = ["result": ["devices": [
+            ["properties": [
+                "hardware": ["udid": "00008130-000059DC1151001C", "reality": "physical"],
+                "connection": ["state": "connected", "pairingState": "paired",
+                               "transportType": "localNetwork"],
+                "state": ["name": "iPhone 15 Pro Max"]
+            ]],
+            ["properties": [
+                "hardware": ["udid": "00008120-001A2B3C4D5E6F70", "reality": "physical"],
+                "connection": ["state": "connected", "pairingState": "paired",
+                               "transportType": "usb"],
+                "state": ["name": "Wired iPhone"]
+            ]]
+        ]]]
+        let wifiRows = DeviceState.parseJSON(try! JSONSerialization.data(withJSONObject: wifi))
+        expect("Wi-Fi 设备算在线", wifiRows?.first?.connected ?? false, true)
+        expect("Wi-Fi 设备 transport", wifiRows?.first?.transport ?? "", "wifi")
+        expect("Wi-Fi 设备 state 不再被改写成 network", wifiRows?.first?.state ?? "", "connected")
+        expect("USB 设备 transport", wifiRows?.last?.transport ?? "", "usb")
+        expect("USB 设备算在线", wifiRows?.last?.connected ?? false, true)
+
         print("parseJSON — 旧版 deprecated 字段兼容")
         let legacy: [String: Any] = ["result": ["devices": [
             ["hardwareProperties": ["udid": "00008120-001A2B3C4D5E6F70", "reality": "physical"],

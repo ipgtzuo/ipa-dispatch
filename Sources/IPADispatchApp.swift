@@ -14,7 +14,7 @@ struct IPADispatchApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 1180, height: 760)
+        .defaultSize(width: 1280, height: 820)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button(model.t("choose")) {
@@ -26,7 +26,7 @@ struct IPADispatchApp: App {
                 Button(model.t("install")) {
                     model.requestInstall()
                 }
-                .keyboardShortcut(.return, modifiers: [])
+                .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!model.canInstall)
 
                 Divider()
@@ -46,7 +46,7 @@ struct IPADispatchApp: App {
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
 
-                Button(model.language == .zh ? "English" : "中文") {
+                Button(model.t("app.menu.languageZh")) {
                     model.setLanguage(model.language == .zh ? .en : .zh)
                 }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
