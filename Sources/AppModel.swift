@@ -16,8 +16,30 @@ final class AppModel: ObservableObject {
     @Published var isInstalling = false
     @Published var showPassword = false
     @Published var showLog = false
-    @Published var showCertificates = false
-    @Published var showImportCertificate = false
+    enum Page { case queue, certificates, history, settings, updates }
+    @Published var showImport = false
+    @Published var railOverride:Bool?
+    @Published var showDetails = false
+    @Published var addingSource = false
+    @Published var showAddSource = false
+    @Published var page: Page = .queue {
+        didSet {
+            if page != .certificates { showImport = false }
+            if page != .updates { showAddSource = false }
+        }
+    }
+    func toggleDetails() {
+        showDetails.toggle()
+        if showDetails { showConsole = false }
+    }
+    @Published var urlDraft = ""
+    var canLeaveQueue: Bool { !isInstalling && !isDownloadingURL && !isImportingCertificate && !showPassword }
+    func go(_ destination: Page) {
+        guard !isImportingCertificate, !showPassword else { return }
+        if (destination == .updates || destination == .certificates) && !canLeaveQueue { return }
+        if page == .updates && (updates.isBatchUpdating || updates.downloadingUpdateID != nil) { return }
+        page = destination
+    }
     @Published var isImportingCertificate = false
     @Published var importError: String?
     @Published var progress: Double = 0
@@ -116,36 +138,102 @@ final class AppModel: ObservableObject {
 
     var isReading: Bool { items.contains { $0.status == .reading } }
 
-    var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
+    var totalSize: Int64 { chosen.reduce(0) { $0 + $1.size } }
 
-    var canInstall: Bool {
-        !isInstalling
-            && !items.isEmpty
-            && !isReading
-            && !items.contains { $0.bundleID.isEmpty }
-            && (selectedDevice?.connected ?? false)
-            && (selectedCertificate?.valid ?? false)
-            && (selectedDevice.map { device in
-                selectedCertificate.map { $0.supports(device.udid) } ?? false
-            } ?? false)
+    func tr(_ zh: String, _ en: String) -> String { language == .zh ? zh : en }
+    var chosen: [IPAItem] { items.filter { selectedItemIDs.contains($0.id) } }
+    var filesReady: Bool { !chosen.isEmpty && chosen.allSatisfy { $0.status != .reading && !$0.bundleID.isEmpty } }
+    var certReady: Bool {
+        guard let cert = selectedCertificate, cert.valid else { return false }
+        return selectedDevice.map { cert.supports($0.udid) } ?? true
     }
-
-    var canSignOnly: Bool {
-        !isInstalling
-            && !items.isEmpty
-            && !isReading
-            && !items.contains { $0.bundleID.isEmpty }
-            && (selectedCertificate?.valid ?? false)
-            && (selectedDevice.map { device in
-                selectedCertificate.map { $0.supports(device.udid) } ?? false
-            } ?? true)
+    var canSignOnly: Bool { !isInstalling && !isDownloadingURL && filesReady && certReady }
+    var canInstall: Bool { canSignOnly && selectedDevice?.connected == true }
+    func reason(install: Bool) -> String {
+        if isInstalling { return t(status) }
+        if isDownloadingURL { return t("url.downloading") }
+        if items.isEmpty { return tr("请添加 IPA 文件","Add IPA files") }
+        if chosen.isEmpty { return tr("请勾选应用","Select applications") }
+        if chosen.contains(where: { $0.status == .reading }) { return t("status.reading") }
+        if !filesReady { return tr("请取消勾选或移除无效文件","Deselect or remove invalid files") }
+        if install && selectedDevice?.connected != true { return t("next.connectDevice") }
+        if selectedCertificate?.valid != true { return t("next.selectCert") }
+        if !certReady { return t("next.incompatible") }
+        return install ? t("install") : t("sign.only.help")
     }
-
-    var installButtonTitle: String {
-        if isInstalling { return t("installing") }
-        if items.isEmpty { return t("install") }
-        if items.count == 1 { return t("installPackage") }
-        return t("installPackages", String(items.count))
+    enum Job { case sign, install, signed, external }
+    @Published var stopAfterCurrent = false
+    @Published var job: Job = .install
+    @Published var retryIDs = Set<UUID>()
+    @Published var retryURLs: [URL] = []
+    @Published var history = UserDefaults.standard.stringArray(forKey: "dispatch.history.v2") ?? []
+    @Published var summary = ""
+    @Published var batchCount = 0
+    @Published var ordinal = 0
+    @Published var showConsole = false
+    var retryAvailable: Bool { !retryURLs.isEmpty || items.contains { retryIDs.contains($0.id) } }
+    private func beginBatch(_ kind: Job, count: Int) {
+        job = kind
+        stopAfterCurrent = false
+        retryIDs = []
+        retryURLs = []
+        batchCount = count
+        ordinal = 0
+        summary = ""
+        error = nil
+        isInstalling = true
+    }
+    private func finishBatch(_ names: [String]) {
+        let failures = retryURLs.count + retryIDs.count
+        let skipped = max(0, names.count - ordinal)
+        let success = max(0, ordinal - failures)
+        let label = job == .sign ? t("sign.only") : t("install")
+        summary = label + " · " + tr("成功 \(success)  失败 \(failures)", "\(success) succeeded  \(failures) failed")
+        if skipped > 0 {
+            summary += tr("  未执行 \(skipped)", "  \(skipped) skipped")
+            progress = Double(ordinal) / Double(names.count)
+        }
+        let target = job == .sign ? "" : (selectedDevice?.name ?? "")
+        let stamp = Date().formatted(date: .abbreviated, time: .standard)
+        history.insert([stamp + "  " + target, summary, names.prefix(ordinal).joined(separator: " · ")].joined(separator: "\n"), at: 0)
+        history = Array(history.prefix(100))
+        UserDefaults.standard.set(history, forKey: "dispatch.history.v2")
+        stopAfterCurrent = false
+        currentIndex = nil
+        isInstalling = false
+    }
+    func retryFailed() {
+        guard !isInstalling else { return }
+        if job == .external {
+            guard let device = selectedDevice, device.connected else { error = LocalizedMessage("error.device"); return }
+            let urls = retryURLs
+            guard !urls.isEmpty else { return }
+            Task { await runInstallSigned(urls: urls, device: device) }
+            return
+        }
+        selectedItemIDs = retryIDs.intersection(Set(items.map(\.id)))
+        switch job {
+        case .sign: requestSignOnly()
+        case .install: requestInstall()
+        case .signed: installSelectedSigned()
+        case .external: break
+        }
+    }
+    func addUpdate(_ urls: [URL], install: Bool) {
+        guard !isInstalling else { return }
+        add(urls)
+        guard install else { return }
+        let paths = Set(urls.map { $0.standardizedFileURL })
+        let ids = Set(items.filter { paths.contains($0.url.standardizedFileURL) }.map(\.id))
+        guard !ids.isEmpty else { return }
+        selectedItemIDs = ids
+        Task {
+            while items.contains(where: { ids.contains($0.id) && $0.status == .reading }) {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            guard selectedItemIDs == ids, !isInstalling, !showPassword else { return }
+            requestInstall()
+        }
     }
 
     var batchSizeLabel: String {
@@ -352,7 +440,7 @@ final class AppModel: ObservableObject {
     }
 
     func selectDevice(_ id: String) {
-        guard devices.contains(where: { $0.udid == id }) else { return }
+        guard !isInstalling, devices.contains(where: { $0.udid == id }) else { return }
         selectedDeviceID = id
         normalizeCertificateSelection()
         persistSelections()
@@ -361,6 +449,7 @@ final class AppModel: ObservableObject {
     }
 
     func selectCertificate(_ id: UUID) {
+        guard !isInstalling else { return }
         guard let cert = certificates.first(where: { $0.id == id }) else { return }
         selectedCertificateID = id
         if let device = selectedDevice, !cert.supports(device.udid) {
@@ -400,8 +489,8 @@ final class AppModel: ObservableObject {
             }
             selectedCertificateID = record.id
             persistSelections()
-            showImportCertificate = false
-            showCertificates = false
+            showImport = false
+            page = .certificates
             importError = nil
             updateReadyStatus()
         } catch {
@@ -424,12 +513,15 @@ final class AppModel: ObservableObject {
     }
 
     func openCertificateManager() {
-        showCertificates = true
+        guard canLeaveQueue, page != .updates else { return }
+        page = .certificates
     }
 
     func openImportCertificate() {
         importError = nil
-        showImportCertificate = true
+        guard canLeaveQueue, page != .updates else { return }
+        page = .certificates
+        showImport = true
     }
 
     // MARK: IPA list
@@ -504,6 +596,7 @@ final class AppModel: ObservableObject {
                 switch result {
                 case .success(let file):
                     self.showURLDownload = false
+                    self.urlDraft = ""
                     self.add([file])
                     self.status = LocalizedMessage("status.reading")
                 case .failure(let error):
@@ -562,6 +655,8 @@ final class AppModel: ObservableObject {
                   !items.contains(where: { $0.url.standardizedFileURL == normalized }) else { continue }
             let item = IPAItem(url: normalized)
             items.append(item)
+            selectedItemIDs.insert(item.id)
+            summary = ""
             addedAny = true
             Task {
                 let inspected = await IPAInspector.inspect(normalized, id: item.id)
@@ -581,6 +676,7 @@ final class AppModel: ObservableObject {
         guard !isInstalling else { return }
         items.removeAll { $0.id == item.id }
         itemLogs.removeValue(forKey: item.id)
+        summary = ""
         selectedItemIDs.remove(item.id)
         if editingItem?.id == item.id { editingItem = nil }
         updateReadyStatus()
@@ -588,6 +684,10 @@ final class AppModel: ObservableObject {
 
     func clear() {
         guard !isInstalling else { return }
+        summary = ""
+        error = nil
+        retryIDs = []
+        retryURLs = []
         items.removeAll()
         itemLogs.removeAll()
         selectedItemIDs.removeAll()
@@ -632,7 +732,7 @@ final class AppModel: ObservableObject {
             error = LocalizedMessage(certificates.isEmpty ? "error.profile" : "error.incompatible")
             return
         }
-        guard !items.isEmpty else {
+        guard !chosen.isEmpty else {
             error = LocalizedMessage("error.noPackages")
             return
         }
@@ -640,7 +740,7 @@ final class AppModel: ObservableObject {
             error = LocalizedMessage("error.disk", insufficient)
             return
         }
-        guard !isReading, !items.contains(where: { $0.bundleID.isEmpty }) else {
+        guard filesReady else {
             error = LocalizedMessage("error.reading")
             return
         }
@@ -659,11 +759,11 @@ final class AppModel: ObservableObject {
             error = LocalizedMessage("error.incompatible")
             return
         }
-        guard !items.isEmpty else {
+        guard !chosen.isEmpty else {
             error = LocalizedMessage("error.noPackages")
             return
         }
-        guard !isReading, !items.contains(where: { $0.bundleID.isEmpty }) else {
+        guard filesReady else {
             error = LocalizedMessage("error.reading")
             return
         }
@@ -727,12 +827,14 @@ final class AppModel: ObservableObject {
     }
 
     private func runSignOnly(password: String, outputDir: URL) async {
-        let targets = items
+        let targets = chosen
         guard let cert = selectedCertificate, !targets.isEmpty else { return }
-        isInstalling = true
+        guard !isInstalling else { return }
+        beginBatch(.sign, count: targets.count)
+        defer { finishBatch(targets.map(\.name)) }
         showLog = true
-        log.removeAll()
-        itemLogs.removeAll()
+        append(.init(text: "── " + Date().formatted(), isError: false))
+
         progress = 0
         currentIndex = nil
         status = LocalizedMessage("status.preparing")
@@ -752,15 +854,17 @@ final class AppModel: ObservableObject {
             ?? "00000000-0000000000000000"
         var failed = 0
 
-        for (index, item) in targets.enumerated() {
-            guard index < items.count else { continue }
+        for (offset, item) in targets.enumerated() {
+            if stopAfterCurrent { break }
+            ordinal = offset + 1
+            guard let index = items.firstIndex(where: { $0.id == item.id }) else { continue }
             currentIndex = index
             items[index].status = .running
             items[index].message = nil
-            itemLogs[item.id] = []
+
             status = LocalizedMessage("status.signingPackage", item.name)
-            progress = Double(index) / Double(targets.count)
-            append(.init(text: "── sign only \(index + 1)/\(targets.count)  \(item.url.lastPathComponent)", isError: false), itemID: item.id)
+            progress = Double(offset) / Double(targets.count)
+            append(.init(text: "── sign only \(offset + 1)/\(targets.count)  \(item.url.lastPathComponent)", isError: false), itemID: item.id)
 
             let base = item.url.deletingPathExtension().lastPathComponent
             let out = outputDir.appendingPathComponent("\(base)-signed.ipa")
@@ -797,11 +901,12 @@ final class AppModel: ObservableObject {
                 status = LocalizedMessage("status.signed", out.lastPathComponent)
             } else {
                 failed += 1
+                retryIDs.insert(items[index].id)
                 items[index].status = .failed
                 items[index].message = t("status.failed", String(exitCode))
                 status = LocalizedMessage("status.failed", String(exitCode))
             }
-            progress = Double(index + 1) / Double(targets.count)
+            progress = Double(offset + 1) / Double(targets.count)
         }
 
         currentIndex = nil
@@ -865,7 +970,9 @@ final class AppModel: ObservableObject {
     private func runInstallSignedItems(ids: [UUID], device: DeviceRecord) async {
         let targets = items.filter { ids.contains($0.id) && $0.signedURL != nil }
         guard !targets.isEmpty else { return }
-        isInstalling = true
+        guard !isInstalling else { return }
+        beginBatch(.signed, count: targets.count)
+        defer { finishBatch(targets.map(\.name)) }
         progress = 0
         status = LocalizedMessage("status.preparing")
         var failed = 0
@@ -874,6 +981,8 @@ final class AppModel: ObservableObject {
         env["PATH"] = (env["PATH"].map { "\(basePath):\($0)" }) ?? basePath
 
         for (i, target) in targets.enumerated() {
+            if stopAfterCurrent { break }
+            ordinal = i + 1
             guard let index = items.firstIndex(where: { $0.id == target.id }),
                   let signed = items[index].signedURL else { continue }
             currentIndex = index
@@ -903,6 +1012,7 @@ final class AppModel: ObservableObject {
                 items[index].message = signed.path
             } else {
                 failed += 1
+                retryIDs.insert(items[index].id)
                 items[index].status = .failed
                 items[index].message = t("status.failed", String(code))
             }
@@ -916,10 +1026,12 @@ final class AppModel: ObservableObject {
     }
 
     private func runInstallSigned(urls: [URL], device: DeviceRecord) async {
-        isInstalling = true
+        guard !isInstalling else { return }
+        beginBatch(.external, count: urls.count)
+        defer { finishBatch(urls.map(\.lastPathComponent)) }
         showLog = true
-        log.removeAll()
-        itemLogs.removeAll()
+        append(.init(text: "── " + Date().formatted(), isError: false))
+
         progress = 0
         status = LocalizedMessage("status.preparing")
 
@@ -929,7 +1041,9 @@ final class AppModel: ObservableObject {
         var failed = 0
 
         for (index, url) in urls.enumerated() {
-            currentIndex = index
+            if stopAfterCurrent { break }
+            ordinal = index + 1
+            currentIndex = nil
             status = LocalizedMessage("status.installingPackage", url.lastPathComponent)
             progress = Double(index) / Double(urls.count)
             append(.init(text: "── install signed \(index + 1)/\(urls.count)  \(url.lastPathComponent)", isError: false), itemID: nil)
@@ -956,7 +1070,7 @@ final class AppModel: ObservableObject {
                 append(.init(text: t(hint.key), isError: true), itemID: nil)
             }
             if code != 0 { await appendDiagnostics(device: device, env: env, itemID: nil) }
-            if code != 0 { failed += 1 }
+            if code != 0 { failed += 1; retryURLs.append(url) }
             progress = Double(index + 1) / Double(urls.count)
         }
         currentIndex = nil
@@ -967,9 +1081,9 @@ final class AppModel: ObservableObject {
     }
 
     private func insufficientDiskMessage() -> String? {
-        let needed = items.reduce(Int64(0)) { $0 + max($1.size, 0) }
+        let needed = chosen.reduce(Int64(0)) { $0 + max($1.size, 0) }
         guard needed > 0 else { return nil }
-        let volume = (items.first?.url ?? URL(fileURLWithPath: "/"))
+        let volume = (chosen.first?.url ?? URL(fileURLWithPath: "/"))
         guard let free = try? volume.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage else { return nil }
         // Extraction + signed IPA + install cache: reserve two times the source.
@@ -996,13 +1110,15 @@ final class AppModel: ObservableObject {
     }
 
     private func runInstall(password: String) async {
-        let targets = items
+        let targets = chosen
         guard let device = selectedDevice, let cert = selectedCertificate, !targets.isEmpty else { return }
 
-        isInstalling = true
+        guard !isInstalling else { return }
+        beginBatch(.install, count: targets.count)
+        defer { finishBatch(targets.map(\.name)) }
         showLog = true
-        log.removeAll()
-        itemLogs.removeAll()
+        append(.init(text: "── " + Date().formatted(), isError: false))
+
         progress = 0
         currentIndex = nil
         status = LocalizedMessage("status.preparing")
@@ -1013,15 +1129,17 @@ final class AppModel: ObservableObject {
         env["P12_PASSWORD"] = password
 
         var failedCount = 0
-        for (index, item) in targets.enumerated() {
-            guard index < items.count else { continue }
+        for (offset, item) in targets.enumerated() {
+            if stopAfterCurrent { break }
+            ordinal = offset + 1
+            guard let index = items.firstIndex(where: { $0.id == item.id }) else { continue }
             currentIndex = index
             items[index].status = .running
             items[index].message = nil
-            itemLogs[item.id] = []
+
             status = LocalizedMessage("status.signingPackage", item.name)
-            progress = Double(index) / Double(targets.count)
-            append(.init(text: "── \(index + 1)/\(targets.count)  \(item.url.lastPathComponent)", isError: false), itemID: item.id)
+            progress = Double(offset) / Double(targets.count)
+            append(.init(text: "── \(offset + 1)/\(targets.count)  \(item.url.lastPathComponent)", isError: false), itemID: item.id)
 
             // 签名与安装拆开：签名脚本自带的安装段只允许 USB，纯 Wi-Fi（localNetwork）
             // 会被它直接拒绝；devicectl install 本身在 Wi-Fi 下可用。这里用 --no-install
@@ -1058,6 +1176,9 @@ final class AppModel: ObservableObject {
             }
 
             if exitCode == 0 {
+                items[index].status = .installing
+                progress = (Double(offset) + 0.5) / Double(targets.count)
+                status = LocalizedMessage("status.installingPackage", item.name)
                 let timeout = installTimeout(for: device.transport)
                 let change = noteTransportChange(device)
                 if !change.isEmpty { append(.init(text: change, isError: false), itemID: item.id) }
@@ -1090,12 +1211,13 @@ final class AppModel: ObservableObject {
             }
             if exitCode != 0 {
                 failedCount += 1
+                retryIDs.insert(items[index].id)
                 items[index].status = .failed
                 items[index].message = t("status.failed", String(exitCode))
                 status = LocalizedMessage("status.failed", String(exitCode))
             }
             try? FileManager.default.removeItem(at: signedDir)
-            progress = Double(index + 1) / Double(targets.count)
+            progress = Double(offset + 1) / Double(targets.count)
         }
 
         currentIndex = nil

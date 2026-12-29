@@ -14,20 +14,21 @@ struct IPADispatchApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 1280, height: 820)
+        .defaultSize(width: 1180, height: 756)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button(model.t("choose")) {
                     model.chooseFiles()
                 }
                 .keyboardShortcut("o", modifiers: .command)
+                .disabled(model.showPassword || model.page != .queue || model.isInstalling)
             }
             CommandMenu("Install") {
                 Button(model.t("install")) {
                     model.requestInstall()
                 }
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!model.canInstall)
+                .disabled(model.showPassword || !model.canInstall || model.page != .queue)
 
                 Divider()
 
@@ -35,6 +36,7 @@ struct IPADispatchApp: App {
                     Task { await model.refreshDevices() }
                 }
                 .keyboardShortcut("r", modifiers: .command)
+                .disabled(model.showPassword || model.page == .updates || model.isInstalling)
 
                 Button(model.t("cert.manage")) {
                     model.openCertificateManager()

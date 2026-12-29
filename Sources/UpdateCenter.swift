@@ -65,6 +65,10 @@ final class UpdateCenterModel: ObservableObject {
     @Published private(set) var updates: [AppUpdate] = []
     @Published private(set) var sources: [AppUpdateSource] = []
     @Published private(set) var scanLog: [String] = []
+    @Published private(set) var matched = Set<String>()
+    @Published private(set) var failedSources = Set<UUID>()
+    @Published private(set) var lastScan: Date?
+    @Published private(set) var scannedDevice: String?
     @Published var isScanning = false
     @Published var message: String?
     @Published var downloadError: String?
@@ -119,6 +123,12 @@ final class UpdateCenterModel: ObservableObject {
 
     /// 把系统错误翻译成用户能转述的一句话（原始英文只进日志，见 error.rawSuffix）。
     private func friendlyReason(_ error: Error) -> String {
+        if let failure = error as? DeviceReadError {
+            switch failure {
+            case .unreachable: return language == .zh ? "设备不可达，请解锁设备并检查 USB 或 Wi-Fi 连接。" : "Device unreachable. Unlock it and check USB or Wi-Fi."
+            case .invalid: return language == .zh ? "无法读取设备应用列表，请刷新设备后重试。" : "Cannot read apps. Refresh devices and try again."
+            }
+        }
         if case UpdateError.http(let code) = error {
             return L10n.text(language, "error.reason.http", String(code))
         }
@@ -212,6 +222,13 @@ final class UpdateCenterModel: ObservableObject {
     }
 
     func scan(deviceID: String?) async {
+        guard !isScanning, downloadingUpdateID == nil, !isBatchUpdating else { return }
+        installedApps = []
+        updates = []
+        lastScan = nil
+        failedSources = []
+        matched = []
+        scannedDevice = deviceID
         guard let deviceID, !deviceID.isEmpty else {
             message = L10n.text(language, "updateCenter.scan.deviceRequired")
             appendScanLog(L10n.text(language, "updateCenter.scan.noDevice"))
@@ -225,7 +242,11 @@ final class UpdateCenterModel: ObservableObject {
             appendScanLog(L10n.text(language, "updateCenter.scan.finished"))
         }
         do {
-            installedApps = try await fetchInstalledApps(deviceID: deviceID)
+            let apps = try await fetchInstalledApps(deviceID: deviceID)
+            var seen = Set<String>()
+            installedApps = apps.filter { seen.insert($0.bundleID).inserted }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            lastScan = Date()
             appendScanLog(L10n.text(language, "updateCenter.scan.readCount", String(installedApps.count)))
             guard !sources.isEmpty else {
                 updates = []
@@ -236,20 +257,26 @@ final class UpdateCenterModel: ObservableObject {
             var found: [AppUpdate] = []
             for source in sources {
                 appendScanLog(L10n.text(language, "updateCenter.scan.checkSource", source.name))
-                switch source.kind {
-                case .altStore:
-                    if let update = try await checkAltStore(source: source) {
-                        found.append(update)
-                        appendScanLog(L10n.text(language, "updateCenter.scan.found", update.app.name, update.versionLine))
+                do {
+                    let results: [AppUpdate]
+                    switch source.kind {
+                    case .altStore: results = try await checkAltStore(source: source)
+                    case .gitHub:
+                        let candidate = try await checkGitHub(source: source)
+                        matched.insert(source.bundleID)
+                        results = candidate.map { [$0] } ?? []
                     }
-                case .gitHub:
-                    if let update = try await checkGitHub(source: source) {
-                        found.append(update)
-                        appendScanLog(L10n.text(language, "updateCenter.scan.found", update.app.name, update.versionLine))
+                    for result in results {
+                        found.append(result)
+                        appendScanLog(L10n.text(language, "updateCenter.scan.found", result.app.name, result.versionLine))
                     }
+                } catch {
+                    failedSources.insert(source.id)
+                    appendScanLog(source.name + " · " + friendlyReason(error))
                 }
             }
-            updates = found.sorted { $0.app.name.localizedCaseInsensitiveCompare($1.app.name) == .orderedAscending }
+            updates = Self.merged(found)
+            lastScan = Date()
             message = L10n.text(language, "updateCenter.scan.summary", String(installedApps.count), String(updates.count))
             appendScanLog(L10n.text(language, "updateCenter.scan.done", String(updates.count)))
         } catch {
@@ -284,7 +311,7 @@ final class UpdateCenterModel: ObservableObject {
         self.downloader = downloader
         downloader.onProgress = { [weak self] fraction, received, total, speed in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.downloadingUpdateID == update.id else { return }
                 self.downloadProgress = fraction
                 self.downloadedBytes = received
                 self.downloadTotal = total
@@ -293,7 +320,7 @@ final class UpdateCenterModel: ObservableObject {
         }
         downloader.onFinish = { [weak self] result in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.downloadingUpdateID == update.id else { return }
                 self.downloader = nil
                 self.downloadingUpdateID = nil
                 switch result {
@@ -381,31 +408,54 @@ final class UpdateCenterModel: ObservableObject {
     private func fetchInstalledApps(deviceID: String) async throws -> [InstalledApp] {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("ipa-dispatch-apps-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
-        _ = try await Shell.capture("/usr/bin/xcrun", ["devicectl", "device", "info", "apps", "--device", deviceID, "--json-output", url.path])
-        let data = try Data(contentsOf: url)
-        let payload = try JSONDecoder().decode(InstalledAppsPayload.self, from: data)
-        return payload.result.apps.map {
-            InstalledApp(bundleID: $0.bundleIdentifier, name: $0.name, version: $0.version, bundleVersion: $0.bundleVersion ?? "")
+        _ = try? await Shell.capture("/usr/bin/xcrun", ["devicectl", "device", "info", "apps", "--include-default-apps", "--device", deviceID, "--timeout", "25", "--json-output", url.path])
+        guard let data = try? Data(contentsOf:url) else { throw DeviceReadError.unreachable }
+        return try Self.decodeApps(data)
+    }
+
+    static func decodeApps(_ data:Data) throws -> [InstalledApp] {
+        guard let payload = try? JSONDecoder().decode(InstalledAppsPayload.self,from:data) else { throw DeviceReadError.invalid }
+        if payload.error?.code == 1011 { throw DeviceReadError.unreachable }
+        guard let apps = payload.result?.apps else { throw DeviceReadError.invalid }
+        return apps.compactMap { record in
+            guard let id = record.bundleIdentifier, !id.isEmpty else { return nil }
+            return InstalledApp(bundleID:id,name:record.name ?? id,version:record.version ?? "",bundleVersion:record.bundleVersion ?? "")
         }
     }
 
-    private func checkAltStore(source: AppUpdateSource) async throws -> AppUpdate? {
-        guard let url = URL(string: source.url) else { return nil }
-        let payload: AltStoreSourcePayload = try await fetchJSON(url)
-        for installed in installedApps {
-            guard let app = payload.apps.first(where: { $0.bundleIdentifier == installed.bundleID }) else { continue }
-            let latest = app.versions.max { !versionIsNewer($0.version, $1.version) }
-            guard let latest, versionIsNewer(latest.version, installed.version) else { continue }
-            let relative = URL(string: latest.downloadURL, relativeTo: url) ?? URL(string: latest.downloadURL)
-            return AppUpdate(app: installed, latestVersion: latest.version, downloadURL: relative,
-                             sourceName: source.name, sourceKind: .altStore, size: latest.size, notes: latest.localizedDescription)
+    static func merged(_ candidates: [AppUpdate]) -> [AppUpdate] {
+        var best: [String:AppUpdate] = [:]
+        for candidate in candidates {
+            let key = candidate.app.bundleID
+            if let previous = best[key], !versionIsNewer(candidate.latestVersion, previous.latestVersion) { continue }
+            best[key] = candidate
         }
-        return nil
+        return best.values.sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
+    }
+
+    private func checkAltStore(source: AppUpdateSource) async throws -> [AppUpdate] {
+        guard let url = URL(string:source.url) else { throw URLError(.badURL) }
+        let payload: AltStoreSourcePayload = try await fetchJSON(url)
+        matched.formUnion(payload.apps.compactMap(\.bundleIdentifier))
+        return Self.candidates(payload, base:url, installed:installedApps, sourceName:source.name)
+    }
+
+    static func candidates(_ payload: AltStoreSourcePayload, base: URL, installed: [InstalledApp], sourceName:String) -> [AppUpdate] {
+        let byID = Dictionary(installed.map { ($0.bundleID,$0) }, uniquingKeysWith: { first,_ in first })
+        return payload.apps.compactMap { app in
+            guard let key = app.bundleIdentifier, let local = byID[key], !local.version.isEmpty,
+                  let newest = app.versions.max(by:{ versionIsNewer($1.version,$0.version) }),
+                  versionIsNewer(newest.version, local.version), !newest.downloadURL.isEmpty,
+                  let link = URL(string:newest.downloadURL,relativeTo:base)?.absoluteURL,
+                  ["https","http"].contains(link.scheme?.lowercased() ?? "") else { return nil }
+            return AppUpdate(app:local, latestVersion:newest.version, downloadURL:link, sourceName:sourceName,
+                             sourceKind:.altStore, size:newest.size, notes:newest.localizedDescription ?? app.localizedDescription)
+        }
     }
 
     private func checkGitHub(source: AppUpdateSource) async throws -> AppUpdate? {
         guard !source.repo.isEmpty, let installed = installedApps.first(where: { $0.bundleID == source.bundleID }) else { return nil }
-        let api = URL(string: "https://api.github.com/repos/\(source.repo)/releases/latest")!
+        guard let api = URL(string: "https://api.github.com/repos/\(source.repo)/releases/latest") else { throw URLError(.badURL) }
         var request = URLRequest(url: api)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("IPA-Dispatch", forHTTPHeaderField: "User-Agent")
@@ -417,7 +467,7 @@ final class UpdateCenterModel: ObservableObject {
         guard let asset = release.assets.first(where: { $0.name.lowercased().hasSuffix(".ipa") }),
               let download = URL(string: asset.browserDownloadURL) else { return nil }
         let latest = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-        guard versionIsNewer(latest, installed.version) else { return nil }
+        guard !installed.version.isEmpty, versionIsNewer(latest, installed.version) else { return nil }
         return AppUpdate(app: installed, latestVersion: latest, downloadURL: download,
                          sourceName: source.name, sourceKind: .gitHub, size: asset.size, notes: release.body)
     }
@@ -464,18 +514,22 @@ private enum UpdateError: LocalizedError {
     }
 }
 
+enum DeviceReadError: Error { case unreachable, invalid }
+
 private struct InstalledAppsPayload: Decodable {
+    struct Failure: Decodable { let code: Int? }
+    let error: Failure?
     struct Result: Decodable { let apps: [App] }
     struct App: Decodable {
-        let bundleIdentifier: String
-        let name: String
-        let version: String
+        let bundleIdentifier: String?
+        let name: String?
+        let version: String?
         let bundleVersion: String?
     }
-    let result: Result
+    let result: Result?
 }
 
-private struct AltStoreSourcePayload: Decodable {
+struct AltStoreSourcePayload: Decodable {
     let name: String
     let apps: [App]
     struct App: Decodable {

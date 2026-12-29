@@ -47,11 +47,38 @@ enum IPAInspector {
                 item.message = "Missing CFBundleIdentifier."
             } else {
                 item.status = .queued
+                let prefix = String(infoPath.dropLast("Info.plist".count))
+                let icons = lines.filter { path in
+                    let file = path.dropFirst(prefix.count).lowercased()
+                    return path.hasPrefix(prefix) && !file.contains("/") && file.hasSuffix(".png")
+                        && (file.hasPrefix("appicon") || file.hasPrefix("icon"))
+                        && !path.contains(where: { "*?[]".contains($0) })
+                }
+                if let icon = icons.first(where: { $0.contains("@3x") }) ?? icons.first {
+                    item.iconData = readIcon(localURL, entry:icon)
+                }
             }
         } catch {
             item.status = .failed
             item.message = error.localizedDescription
         }
         return item
+    }
+
+    private static func readIcon(_ file: URL, entry: String) -> Data? {
+        let proc = Process()
+        let pipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
+        proc.arguments = ["-p",file.path,entry]
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch { return nil }
+        defer { pipe.fileHandleForReading.closeFile(); proc.waitUntilExit() }
+        let data = pipe.fileHandleForReading.readData(ofLength: 2_000_001)
+        guard data.count <= 2_000_000, data.count > 24,
+              data.starts(with:[137,80,78,71,13,10,26,10]),
+              data[16...19].reduce(0, { $0 * 256 + Int($1) }) <= 1024,
+              data[20...23].reduce(0, { $0 * 256 + Int($1) }) <= 1024 else { return nil }
+        return data
     }
 }

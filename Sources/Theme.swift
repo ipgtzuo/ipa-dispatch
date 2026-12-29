@@ -66,6 +66,9 @@ enum Theme {
     static let accentText = Color.dynamic(light: 0x2A48E0, dark: 0x98A8FF)
     static let accentWash = Color.dynamic(light: 0xEEF1FF, dark: 0x1D2740)
     static let onAccent = Color(hex: 0xFFFFFF)
+    // 主按钮禁用态（#40）：可辨识但不抢眼的中间档；与画布/面板边界 ≥3:1，禁用文字仍 ≥4.5
+    static let buttonDisabledFill = Color.dynamic(light: 0xE6EAF4, dark: 0x1F2A3C)
+    static let buttonDisabledStroke = Color.dynamic(light: 0x7E8BA1, dark: 0x5B6B85)
 
     // 状态色（文本安全档）
     static let success = Color.dynamic(light: 0x0B7D5C, dark: 0x6AD8B3)
@@ -146,9 +149,9 @@ struct Palette {
 }
 
 extension Font {
-    /// 衬线：只做标题与档案感文案
+    /// 系统标题
     static func display(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .serif)
+        .system(size: size, weight: weight, design: .default)
     }
     /// 圆体：只做版本号、统计数字等“数字主角”
     static func data(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
@@ -229,8 +232,8 @@ struct PrimaryButtonStyle: ButtonStyle {
                             shape.fill(Theme.primaryGradient)
                                 .shadow(color: Theme.accent.opacity(0.28), radius: 8, x: 0, y: 3)
                         } else {
-                            shape.fill(p.card)
-                                .overlay(shape.strokeBorder(p.borderControl, lineWidth: 1))
+                            shape.fill(Theme.buttonDisabledFill)
+                                .overlay(shape.strokeBorder(Theme.buttonDisabledStroke, lineWidth: 1))
                         }
                     }
                 )

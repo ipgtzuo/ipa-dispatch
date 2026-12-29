@@ -100,55 +100,27 @@ struct StatusChip: View {
 
 struct StatusStamp: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.colorScheme) private var scheme
     let status: InstallStatus
-
     var body: some View {
-        let p = Palette(scheme: scheme)
         let color: Color = {
             switch status {
-            case .signed, .installed, .done: return p.verified
-            case .installing, .running: return p.signal
-            case .failed: return p.danger
-            case .reading, .queued: return p.inkFaint
+            case .signed, .installed, .done: return Hue.green
+            case .installing, .running: return Hue.blue
+            case .failed: return Theme.danger
+            case .reading, .queued: return Hue.muted
             }
         }()
-        Text(model.t("stamp.\(status.rawValue)"))
-            .font(.data(10.5, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .overlay(
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .stroke(color.opacity(0.82), lineWidth: 1)
-            )
+        let symbol = status == .failed ? "exclamationmark.circle" :
+            (status == .queued ? "clock" : (status == .running || status == .reading || status == .installing ? "arrow.triangle.2.circlepath" : "checkmark.circle"))
+        StateTag(text:model.t("stamp.\(status.rawValue)"),color:color,icon:symbol)
     }
 }
 
 struct AppTile: View {
-    @Environment(\.colorScheme) private var scheme
     let initial: String
-    let index: Int
-
     var body: some View {
-        let p = Palette(scheme: scheme)
-        let tint = index.isMultiple(of: 3) ? p.signal : (index.isMultiple(of: 2) ? p.verified : p.inkSoft)
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(p.paperDeep)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(p.line, lineWidth: 1)
-                )
-            Text(initial)
-                .font(.display(17))
-                .foregroundStyle(p.ink)
-            Rectangle()
-                .fill(tint)
-                .frame(width: 4, height: 18)
-                .offset(x: -17)
-        }
-        .frame(width: 42, height: 42)
+        Text(initial).font(.system(size:17,weight:.semibold)).foregroundStyle(Hue.blue)
+            .frame(width:38,height:38).background(Hue.wash,in:RoundedRectangle(cornerRadius:10))
     }
 }
 
@@ -224,397 +196,23 @@ struct InlineLogView: View {
     }
 }
 
-struct ManifestRow: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.colorScheme) private var scheme
-    let item: IPAItem
-    let index: Int
-    @State private var logOpen = false
-    @State private var hovering = false
-
-    private var itemLogs: [LogEntry] { model.itemLogs[item.id] ?? [] }
-
+struct RenameBar: View {
+    @EnvironmentObject var model:AppModel
+    let item:IPAItem
+    @State private var name:String
+    @FocusState private var focused:Bool
+    init(item:IPAItem) { self.item = item; _name = State(initialValue:item.name) }
+    private func save() {
+        guard !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
+        model.renameItem(id:item.id,name:name)
+    }
     var body: some View {
-        let p = Palette(scheme: scheme)
-        let selected = model.selectedItemIDs.contains(item.id)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
-                Button {
-                    model.toggleSelection(item.id)
-                } label: {
-                    Image(systemName: selected ? "checkmark.square.fill" : "square")
-                        .font(.body(12.5, weight: .medium))
-                        .foregroundStyle(selected ? p.signal : p.inkFaint)
-                        .frame(width: 18, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.isInstalling)
-                .help(model.t("select"))
-
-                Text(String(format: "%02d", index + 1))
-                    .font(.data(9.5))
-                    .foregroundStyle(p.inkFaint)
-                    .frame(width: 22, alignment: .leading)
-
-                AppTile(initial: item.initial, index: index)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.name)
-                        .font(.body(14, weight: .semibold))
-                        .foregroundStyle(p.ink)
-                        .lineLimit(1)
-                    HStack(spacing: 8) {
-                        Text(item.bundleID.isEmpty ? model.t("readingBundle") : item.bundleID)
-                            .font(.data(9.5))
-                            .foregroundStyle(p.inkSoft)
-                            .lineLimit(1)
-                        Text("·").foregroundStyle(p.inkFaint)
-                        Text(item.version.isEmpty ? "—" : "v\(item.version)")
-                            .font(.data(9.5))
-                            .foregroundStyle(p.inkFaint)
-                        Text("·").foregroundStyle(p.inkFaint)
-                        Text(item.sizeLabel)
-                            .font(.data(9.5))
-                            .foregroundStyle(p.inkFaint)
-                    }
-                }
-
-                Spacer(minLength: 12)
-
-                if item.status == .reading || item.status == .running || item.status == .installing {
-                    ProgressView()
-                        .controlSize(.small)
-                        .scaleEffect(0.72)
-                }
-                StatusStamp(status: item.status)
-
-                if item.signedURL != nil {
-                    Button {
-                        model.installSigned(item)
-                    } label: {
-                        Image(systemName: "arrow.down.to.line")
-                            .font(.body(11, weight: .semibold))
-                            .foregroundStyle(model.selectedDevice?.connected == true ? (hovering ? p.ink : p.inkSoft) : p.inkFaint)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(model.isInstalling || !(model.selectedDevice?.connected ?? false))
-                    .help(model.t("install"))
-                }
-
-                if item.signedURL != nil || !itemLogs.isEmpty {
-                    Menu {
-                        if item.signedURL != nil {
-                            Button {
-                                model.beginRename(item)
-                            } label: {
-                                Label(model.t("edit.name"), systemImage: "pencil")
-                            }
-                        }
-                        if !itemLogs.isEmpty {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.15)) { logOpen.toggle() }
-                            } label: {
-                                Label("\(model.t("log")) \(itemLogs.count)", systemImage: logOpen ? "chevron.up" : "terminal")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.body(11, weight: .semibold))
-                            .foregroundStyle(hovering ? p.ink : p.inkSoft)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .disabled(model.isInstalling)
-                }
-                if !model.isInstalling {
-                    Button {
-                        model.remove(item)
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.body(11, weight: .semibold))
-                            .foregroundStyle(hovering ? p.danger : p.inkFaint)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(model.t("remove"))
-                }
-            }
-            .padding(.vertical, 14)
-
-            if let message = item.message {
-                HStack(spacing: 6) {
-                    Image(systemName: item.status == .failed ? "exclamationmark.triangle" : "arrow.triangle.branch")
-                        .font(.body(9.5, weight: .semibold))
-                    Text(message)
-                        .font(.body(10.5))
-                        .lineLimit(2)
-                }
-                .foregroundStyle(item.status == .failed ? p.danger : p.inkSoft)
-                .padding(.leading, 77)
-                .padding(.bottom, 10)
-            }
-
-            if logOpen && !itemLogs.isEmpty {
-                InlineLogView(entries: itemLogs)
-                    .padding(.leading, 77)
-                    .padding(.trailing, 2)
-                    .padding(.bottom, 10)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .onChange(of: item.status) { _, new in
-            if new == .failed { logOpen = true }
-        }
-        .padding(.horizontal, 2)
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-            TapGesture().onEnded {
-                guard !model.isInstalling else { return }
-                model.toggleSelection(item.id)
-            }
-        )
-        .onHover { hovering = $0 }
-        .background(
-            hovering
-                ? p.paperRaised
-                : ((item.status == .running || item.status == .installing)
-                    ? p.signalSoft
-                    : (item.status == .failed ? p.danger.opacity(0.04) : Color.clear))
-        )
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(p.line.opacity(0.55)).frame(height: 1)
-        }
-    }
-}
-
-struct RenameItemSheet: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
-    let item: IPAItem
-    @State private var name: String
-
-    init(item: IPAItem) {
-        self.item = item
-        _name = State(initialValue: item.name)
-    }
-
-    var body: some View {
-        let p = Palette(scheme: scheme)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(model.t("edit.name"))
-                    .font(.display(28))
-                    .foregroundStyle(p.ink)
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body(11, weight: .semibold))
-                        .foregroundStyle(p.inkSoft)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.bottom, 20)
-            Text(model.t("name"))
-                .font(.body(10.5, weight: .medium))
-                .foregroundStyle(p.inkSoft)
-                .padding(.bottom, 6)
-            TextField("", text: $name)
-                .textFieldStyle(.plain)
-                .font(.body(13))
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 11).fill(p.paperRaised).overlay(RoundedRectangle(cornerRadius: 11).stroke(p.line)))
-            HStack {
-                Spacer()
-                Button(model.t("cancel")) { dismiss() }
-                    .buttonStyle(SecondaryButtonStyle())
-                Button(model.t("save")) {
-                    model.renameItem(id: item.id, name: name)
-                    dismiss()
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.top, 24)
-        }
-        .padding(24)
-        .frame(width: 420)
-        .background(p.paper)
-    }
-}
-
-struct AddRow: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let p = Palette(scheme: scheme)
-        HStack(spacing: 8) {
-            Button {
-                model.chooseFiles()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus")
-                        .font(.body(10.5, weight: .semibold))
-                    Text(model.t("addMore"))
-                        .font(.body(11.5, weight: .medium))
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(model.isInstalling)
-            Spacer()
-            Button {
-                model.showURLDownload = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "link")
-                    Text(model.t("url.import"))
-                }
-                .font(.body(10.5))
-                .foregroundStyle(p.inkSoft)
-            }
-            .buttonStyle(.plain)
-            .disabled(model.isInstalling)
-            Text(model.t("dropHint"))
-                .font(.body(10.5))
-                .foregroundStyle(p.inkFaint)
-        }
-        .foregroundStyle(p.inkSoft)
-        .padding(.vertical, 14)
-        .padding(.horizontal, 4)
-        .background(
-            Rectangle()
-                .fill(Color.clear)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    guard !model.isInstalling else { return }
-                    model.chooseFiles()
-                }
-        )
-    }
-}
-
-private struct DropActionButtonStyle: ButtonStyle {
-    let primary: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    func makeBody(configuration: Configuration) -> some View {
-        let p = Palette(scheme: scheme)
-        configuration.label
-            .font(.body(12.5, weight: .semibold))
-            .foregroundStyle(primary ? p.chalkOnSignal : p.ink)
-            .frame(width: 236, height: 24)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(primary ? p.signal : Color.clear)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(primary ? Color.clear : p.line, lineWidth: 1)
-                    )
-            )
-            .opacity(configuration.isPressed ? 0.78 : 1)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-struct DropZone: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let p = Palette(scheme: scheme)
-        VStack(spacing: 16) {
-            Spacer(minLength: 4)
-            PackageGlyph()
-            VStack(spacing: 8) {
-                Text(model.t("drop.title"))
-                    .font(.display(22))
-                    .foregroundStyle(p.ink)
-                Text(model.t("drop.subtitle"))
-                    .font(.body(12.5))
-                    .foregroundStyle(p.inkSoft)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-                    .frame(maxWidth: 380)
-            }
-            Button {
-                model.chooseFiles()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder")
-                    Text(model.t("choose"))
-                }
-            }
-            .buttonStyle(DropActionButtonStyle(primary: true))
-            Button {
-                model.showURLDownload = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "link")
-                    Text(model.t("url.import"))
-                }
-            }
-            .buttonStyle(DropActionButtonStyle(primary: false))
-            Text(model.t("drop.formats"))
-                .font(.data(9.5))
-                .foregroundStyle(p.inkFaint)
-                .padding(.top, 2)
-            Spacer(minLength: 4)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            Button(action: model.chooseFiles) {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(model.isDropTargeted ? p.signalSoft : p.paperRaised)
-                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(model.t("choose"))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(p.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(model.isDropTargeted ? p.signal : Color.clear, lineWidth: 1.5)
-        )
-        .animation(.easeOut(duration: 0.18), value: model.isDropTargeted)
-    }
-}
-
-struct PackageGlyph: View {
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let p = Palette(scheme: scheme)
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(p.paper)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(p.line, lineWidth: 1)
-                )
-                .frame(width: 56, height: 68)
-                .rotationEffect(.degrees(-7))
-            VStack(spacing: 0) {
-                Rectangle().fill(p.signal).frame(width: 56, height: 10)
-                Spacer()
-                Image(systemName: "arrow.down.to.line")
-                    .font(.body(16, weight: .semibold))
-                    .foregroundStyle(p.ink)
-                Spacer()
-            }
-            .frame(width: 56, height: 68)
-            .rotationEffect(.degrees(-7))
-        }
-        .frame(width: 82, height: 82)
+        HStack {
+            TextField(model.t("name"),text:$name).textFieldStyle(.roundedBorder).focused($focused)
+                .onSubmit(save).onAppear { focused = true }
+            Button(model.t("cancel")) { model.editingItem = nil }.keyboardShortcut(.cancelAction)
+            Button(model.t("save"),action:save).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+        }.padding(10).background(Hue.soft,in:RoundedRectangle(cornerRadius:9))
     }
 }
 
@@ -811,219 +409,74 @@ struct ConsolePanel: View {
     }
 }
 
-struct URLImportSheet: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
-    @State private var url = ""
-    private var p: Palette { Palette(scheme: scheme) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                AppLogoMark(size: 24)
-                Spacer()
-                Button {
-                    if model.isDownloadingURL { model.cancelURLDownload() }
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.body(11, weight: .semibold))
-                        .foregroundStyle(p.inkSoft)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.bottom, 24)
-
-            Text(model.t("url.title"))
-                .font(.display(28))
-                .foregroundStyle(p.ink)
-            Text(model.t("url.desc"))
-                .font(.body(11.5))
-                .foregroundStyle(p.inkSoft)
-                .lineSpacing(2)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
-
-            TextField("https://example.com/app.ipa", text: $url)
-                .textFieldStyle(.plain)
-                .font(.body(13))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(p.paperRaised)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .stroke(p.line, lineWidth: 1)
-                        )
-                )
-                .disabled(model.isDownloadingURL)
-
-            if let error = model.urlDownloadError {
-                Text(error)
-                    .font(.body(11.5))
-                    .foregroundStyle(p.danger)
-                    .padding(.top, 8)
-            }
-
-            if model.isDownloadingURL {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(model.urlDownloadFileName.isEmpty ? model.t("url.downloading") : model.urlDownloadFileName)
-                            .font(.body(10.5, weight: .medium))
-                            .foregroundStyle(p.ink)
-                            .lineLimit(1)
-                        Spacer()
-                        Text(model.urlDownloadTotal > 0 ? "\(Int(model.urlDownloadProgress * 100))%" : "…")
-                            .font(.data(10.5, weight: .semibold))
-                            .foregroundStyle(p.inkSoft)
-                            .monospacedDigit()
-                    }
-                    if model.urlDownloadTotal > 0 {
-                        ProgressView(value: model.urlDownloadProgress)
-                            .progressViewStyle(.linear)
-                            .tint(p.signal)
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
-                    HStack(spacing: 8) {
-                        Text(bytes(model.urlDownloadReceived)
-                             + (model.urlDownloadTotal > 0 ? " / " + bytes(model.urlDownloadTotal) : ""))
-                            .font(.data(9.5))
-                            .foregroundStyle(p.inkSoft)
-                        if model.urlDownloadSpeed > 0 {
-                            Text("· " + bytes(Int64(model.urlDownloadSpeed)) + "/s")
-                                .font(.data(9.5))
-                                .foregroundStyle(p.inkFaint)
-                        }
-                        Spacer()
-                        Button(model.t("url.cancelDownload")) {
-                            model.cancelURLDownload()
-                            dismiss()
-                        }
-                        .buttonStyle(SecondaryButtonStyle())
-                    }
-                }
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(p.paperRaised)
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.line, lineWidth: 1))
-                )
-                .padding(.top, 12)
-            }
-
-            if !model.isDownloadingURL {
-                HStack {
-                    Spacer()
-                    Button(model.t("cancel")) { dismiss() }
-                        .buttonStyle(SecondaryButtonStyle())
-                    Button(model.t("url.download")) { model.startURLDownload(url) }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                .padding(.top, 24)
-            }
-        }
-        .padding(24)
-        .frame(width: 520)
-        .background(p.paper)
-        .onDisappear {
-            if model.isDownloadingURL { model.cancelURLDownload() }
-        }
-        .onChange(of: model.isDownloadingURL) { _, downloading in
-            if !downloading && model.urlDownloadError == nil && !model.showURLDownload {
-                dismiss()
-            }
-        }
+struct URLImportBar: View {
+    @Environment(\.shortWorkspace) private var compact
+    @EnvironmentObject var model: AppModel
+    @FocusState private var focused:Bool
+    private func submit() {
+        if !model.isDownloadingURL && !model.urlDraft.isEmpty { model.startURLDownload(model.urlDraft) }
     }
-
-    private func bytes(_ value: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: max(0, value), countStyle: .file)
+    private func close() {
+        model.cancelURLDownload()
+        model.showURLDownload = false
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:7) {
+            HStack(spacing:10) {
+                Image(systemName:"link").foregroundStyle(Hue.muted)
+                if model.isDownloadingURL {
+                    Text(model.urlDownloadFileName).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text(progressText).font(.caption).monospacedDigit()
+                    Button(model.t("url.cancelDownload"),action:close)
+                } else {
+                    TextField("https://example.com/app.ipa",text:$model.urlDraft)
+                        .textFieldStyle(.plain).focused($focused).onSubmit(submit).onAppear { focused = true }
+                    Button(model.t("url.download"),action:submit).buttonStyle(WorkspaceButton(primary:true))
+                        .disabled(model.urlDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    Button(action:close) { Image(systemName:"xmark") }.buttonStyle(.plain)
+                }
+            }
+            if model.isDownloadingURL {
+                if model.urlDownloadTotal > 0 { ProgressView(value:model.urlDownloadProgress) }
+                else { ProgressView().controlSize(.small) }
+            }
+            if let error = model.urlDownloadError { Text(error).foregroundStyle(Theme.danger).font(.caption) }
+        }.padding(compact ? 7 : 12).background(Hue.soft,in:RoundedRectangle(cornerRadius:10))
+    }
+    private var progressText: String {
+        let received = ByteCountFormatter.string(fromByteCount:model.urlDownloadReceived,countStyle:.file)
+        let total = model.urlDownloadTotal > 0 ? " / " + ByteCountFormatter.string(fromByteCount:model.urlDownloadTotal,countStyle:.file) : ""
+        return received + total + " · " + ByteCountFormatter.string(fromByteCount:Int64(model.urlDownloadSpeed),countStyle:.file) + "/s"
     }
 }
 
-struct PasswordSheet: View {
+struct PasswordBar: View {
+    @Environment(\.shortWorkspace) private var compact
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
     @State private var password = ""
-    @State private var error = ""
-
-    var body: some View {
-        let p = Palette(scheme: scheme)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                AppLogoMark(size: 24)
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body(11, weight: .semibold))
-                        .foregroundStyle(p.inkSoft)
-                }
-                .buttonStyle(.plain)
+    @FocusState private var focused: Bool
+    var body:some View {
+        HStack(spacing:12) {
+            Image(systemName:"lock").foregroundStyle(Hue.blue)
+            VStack(alignment:.leading,spacing:4) {
+                Text(model.t("unlock.title")).fontWeight(.semibold)
+                Text(model.t("unlock.desc")).font(.system(size:12)).foregroundStyle(Hue.muted).fixedSize(horizontal:false,vertical:true)
             }
-            .padding(.bottom, 24)
-
-            Text(model.t("unlock.title"))
-                .font(.display(28))
-                .foregroundStyle(p.ink)
-            Text(model.t("unlock.desc"))
-                .font(.body(11.5))
-                .foregroundStyle(p.inkSoft)
-                .lineSpacing(2)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(model.t("password.label"))
-                    .font(.body(10.5, weight: .medium))
-                    .foregroundStyle(p.inkSoft)
-                SecureField(model.t("password.placeholder"), text: $password)
-                    .textFieldStyle(.plain)
-                    .font(.body(14))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(p.paperRaised)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(p.line, lineWidth: 1)
-                            )
-                    )
-                    .onSubmit(submit)
-            }
-
-            if !error.isEmpty {
-                Text(error)
-                    .font(.body(11.5))
-                    .foregroundStyle(p.danger)
-                    .padding(.top, 8)
-            }
-
-            HStack {
-                Spacer()
-                Button(model.t("cancel")) { dismiss() }
-                    .buttonStyle(SecondaryButtonStyle())
-                Button(model.t(model.passwordPurpose == .signOnly ? "sign.only" : "install")) { submit() }
-                    .buttonStyle(PrimaryButtonStyle())
-            }
-            .padding(.top, 24)
-        }
-        .padding(24)
-        .frame(width: 440)
-        .background(p.paper)
-        .interactiveDismissDisabled(model.isInstalling)
+            Spacer()
+            SecureField(model.t("password.placeholder"),text:$password)
+                .textFieldStyle(.plain).padding(.horizontal,10).frame(width:190,height:36)
+                .background(Hue.page,in:RoundedRectangle(cornerRadius:8))
+                .overlay(RoundedRectangle(cornerRadius:8).stroke(focused ? Hue.blue : Hue.line))
+                .focused($focused).onSubmit(submit)
+            Button(model.t("cancel")) { model.showPassword=false }.buttonStyle(WorkspaceButton()).keyboardShortcut(.cancelAction)
+            Button(model.t(model.passwordPurpose == .signOnly ? "sign.only" : "install"),action:submit)
+                .buttonStyle(WorkspaceButton(primary:true)).disabled(empty)
+        }.padding(.horizontal,24).padding(.vertical,compact ? 9 : 16).background(Hue.soft).onAppear { focused=true }
     }
-
+    private var empty:Bool { password.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
     private func submit() {
-        if password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            error = model.t("error.password")
-            return
-        }
-        dismiss()
+        guard !empty,model.showPassword else { return }
         model.submitPassword(password)
     }
 }

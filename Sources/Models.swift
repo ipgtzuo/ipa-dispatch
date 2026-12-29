@@ -26,6 +26,7 @@ enum InstallStatus: String, Equatable {
 }
 
 struct IPAItem: Identifiable, Equatable {
+    var iconData: Data?
     let id: UUID
     let url: URL
     var name: String
