@@ -293,6 +293,7 @@ struct StampView: View {
 }
 
 struct ConsolePanel: View {
+    @Environment(\.shortWorkspace) private var compact
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
     @Binding var height: CGFloat
@@ -337,7 +338,7 @@ struct ConsolePanel: View {
                 }
                 .buttonStyle(.plain)
                 Button {
-                    model.showLog = false
+                    model.showConsole = false
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.body(10.5, weight: .semibold))
@@ -346,7 +347,7 @@ struct ConsolePanel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(model.t("log.resize"))
+                .help(model.t("close"))
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -376,6 +377,7 @@ struct ConsolePanel: View {
                 }
             }
         }
+        .frame(height: compact ? min(height,240) : height)
         .background(p.console)
         .overlay(alignment: .top) {
             Capsule()
@@ -388,14 +390,21 @@ struct ConsolePanel: View {
                 .gesture(
                     DragGesture(minimumDistance: 1)
                         .onChanged { value in
-                            if dragStart == nil { dragStart = height }
+                            if dragStart == nil { dragStart = compact ? min(height,240) : height }
                             let start = dragStart ?? height
-                            height = min(440, max(150, start - value.translation.height))
+                            height = min(compact ? 240 : 440, max(150, start - value.translation.height))
                         }
                         .onEnded { _ in dragStart = nil }
                 )
                 .help(model.t("log.resize"))
         }
+        .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius:12,style:.continuous)
+                .strokeBorder(Hue.line,lineWidth:1).allowsHitTesting(false)
+        }
+        .padding(.horizontal,24)
+        .padding(.bottom,compact ? 9 : 16)
     }
 
     private func copyAll() {

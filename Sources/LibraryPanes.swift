@@ -367,7 +367,7 @@ struct PreferencesPane:View {
     }
     private var version:String {
         let info = Bundle.main.infoDictionary ?? [:]
-        return (info["CFBundleShortVersionString"] as? String ?? "2.0.9") + " (" + (info["CFBundleVersion"] as? String ?? "209") + ")"
+        return (info["CFBundleShortVersionString"] as? String ?? "2.0.10") + " (" + (info["CFBundleVersion"] as? String ?? "210") + ")"
     }
 }
 

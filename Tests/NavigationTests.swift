@@ -57,6 +57,8 @@ import SwiftUI
         m.go(.queue); check(.queue)
         m.railOverride = true; check(.queue,name:"collapsed"); m.railOverride=false; check(.queue,name:"expanded"); m.railOverride=nil
         m.toggleDetails(); check(.queue,name:"details"); m.toggleDetails()
+        m.log = (1...18).map { LogEntry(text:"[12:34:56]  Demo task  ·  Step " + String($0),isError:$0 == 3) }
+        m.showConsole = true; check(.queue,name:"console"); m.showConsole = false
         m.showPassword = true; check(.queue,name:"password"); m.go(.settings); precondition(m.page == .queue); m.showPassword = false
         m.isDownloadingURL = true; m.go(.updates); precondition(m.page == .queue)
         m.isDownloadingURL = false
