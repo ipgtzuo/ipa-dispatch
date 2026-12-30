@@ -57,8 +57,11 @@ enum DeviceState {
             let softwareState = props["state"] as? [String: Any] ?? [:]
             let legacy = device["deviceProperties"] as? [String: Any] ?? [:]
 
+            // 新版 Xcode 的 devicectl 对真机不再输出 reality，只有模拟器带 "simulated"。
+            // 以「reality 不是 simulated」判定真机；旧版仍输出 "physical" 时同样通过。
+            let reality = (hardware["reality"] as? String)?.lowercased() ?? ""
             guard let udid = hardware["udid"] as? String, !udid.isEmpty,
-                  (hardware["reality"] as? String)?.lowercased() == "physical" else { continue }
+                  reality != "simulated" else { continue }
 
             let name = softwareState["name"] as? String
                 ?? legacy["name"] as? String
@@ -121,13 +124,15 @@ enum DeviceState {
                 .split(separator: "|")
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
-            guard columns.count >= 4,
-                  columns.last?.lowercased() == "physical" else { continue }
+                .filter { $0 != "(UDID)" }   // 新版 UDID 后多一个占位列
+            // 去掉占位列后列序为：state | model | [reality]；真机可能没有 reality。
+            guard columns.count >= 2,
+                  columns.last?.lowercased() != "simulated" else { continue }
 
             let udid = String(line[range])
             let name = String(line[..<range.lowerBound])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let state = normalized(columns[1], pairingState: nil)
+            let state = normalized(columns[0], pairingState: nil)
             snapshots.append(DeviceStateSnapshot(udid: udid,
                                                  name: name.isEmpty ? "iPhone" : name,
                                                  state: state,

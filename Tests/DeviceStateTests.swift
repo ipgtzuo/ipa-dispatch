@@ -67,6 +67,23 @@ struct DeviceStateTests {
         expect("在线设备 state", modernRows?.last?.state ?? "", "available (paired)")
         expect("在线设备 connected", modernRows?.last?.connected ?? false, true)
 
+        print("parseJSON — Xcode 26+ 真机不输出 reality（2026-12-30 实机回归）")
+        let noReality: [String: Any] = ["result": ["devices": [
+            ["properties": [
+                "hardware": ["udid": "00008130-000059DC1151001C", "productType": "iPhone16,2", "platform": "iOS"],
+                "connection": ["state": "disconnected", "pairingState": "paired", "transportType": "wired"],
+                "state": ["name": "iPhone 15 Pro Max"]
+            ]],
+            ["properties": [
+                "hardware": ["udid": "16BDC05D-FB42-4170-A1CE-57E5AD0DBB83", "reality": "simulated"],
+                "connection": ["state": "connected"]
+            ]]
+        ]]]
+        let noRealityRows = DeviceState.parseJSON(try! JSONSerialization.data(withJSONObject: noReality))
+        expect("缺 reality 的真机被收下", noRealityRows?.count ?? -1, 1)
+        expect("缺 reality 的设备名", noRealityRows?.first?.name ?? "", "iPhone 15 Pro Max")
+        expect("缺 reality 的 transport", noRealityRows?.first?.transport ?? "", "usb")
+
         print("parseJSON — Wi-Fi（localNetwork）也算可安装")
         let wifi: [String: Any] = ["result": ["devices": [
             ["properties": [
@@ -122,6 +139,20 @@ struct DeviceStateTests {
         expect("表格在线 state", rows.last?.state ?? "", "available (paired)")
         expect("表格在线 connected", rows.last?.connected ?? false, true)
         expect("表格 UDID", rows.first?.udid ?? "", "00000000-0000000000000001")
+
+        print("parseTable — (UDID) 占位列 + 真机缺 reality（2026-12-30 实际输出）")
+        let realTable = """
+        Name                 Hostname   Identifier                                     State                Model                        Reality
+        ------------------   --------   --------------------------------------------   ------------------   --------------------------   ---------
+        iPhone 15 Pro Max               00008130-000059DC1151001C (UDID)               available (paired)   iPhone16,2
+        iPhone 18 Pro                   CB691EE7-2D46-45DF-B20B-5EE7F7398602 (UDID)    connected            iPhone 18 Pro (iPhone19,2)   simulated
+        """
+        let realRows = DeviceState.parseTable(realTable)
+        expect("真机行被收下、模拟器被滤掉", realRows.count, 1)
+        expect("真机 state", realRows.first?.state ?? "", "available (paired)")
+        expect("真机 connected", realRows.first?.connected ?? false, true)
+        expect("真机 UDID", realRows.first?.udid ?? "", "00008130-000059DC1151001C")
+        expect("真机 name", realRows.first?.name ?? "", "iPhone 15 Pro Max")
 
         print("merge — JSON 旧状态与表格在线状态合并")
         let staleJSON = [DeviceStateSnapshot(udid: "00000000-0000000000000001",
